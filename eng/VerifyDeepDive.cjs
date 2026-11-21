@@ -17,7 +17,7 @@ async function main(){
     await page.coverage.startJSCoverage();
     await page.goto(pathToFileURL(process.argv[4] ? path.resolve(process.argv[4]) : path.resolve(__dirname,'../docs/interactive-deep-dive.html')).href);
     assert.equal(await page.evaluate(()=>window.demoVerification.passed),true);
-    const fixtures=await page.evaluate(()=>window.demoVerification.count);assert(fixtures>2000);
+    const fixtures=await page.evaluate(()=>window.demoVerification.count);assert(fixtures>=2659);
     const text=id=>page.locator('#'+id).innerText();
     await page.locator('[data-preset="wide"]').click();
     assert.equal(await text('unchecked-value'),'0');assert.equal(await text('package-status'),'Overflow');
@@ -27,13 +27,25 @@ async function main(){
     await page.locator('[data-preset="under"]').click();assert.equal(await text('package-status'),'Underflow');
     for(const bad of ['1e3','2.5','-','9'.repeat(161)]){await page.fill('#a-left',bad);assert((await text('a-error')).length>0);assert.equal(await text('package-value'),'—');}
     await page.locator('[data-preset="exact"]').click();assert.equal(await text('package-value'),'42');
+    await page.locator('[data-preset="divmin"]').click();assert.equal(await text('package-status'),'Overflow');
+    await page.locator('[data-preset="divzero"]').click();assert.equal(await text('package-status'),'DivideByZero');
     await page.fill('#c-input','-1');assert.equal(await text('c-truncate'),'255');assert.equal(await text('c-status'),'OutOfRange');
     await page.selectOption('#c-type','Int128');await page.fill('#c-input',(2n**127n-1n).toString());assert.equal(await text('c-status'),'None');
     await page.fill('#c-input',(2n**128n).toString());assert((await text('c-error')).length>0);
     await page.fill('#q-delta','2');assert((await text('q-try')).startsWith('OutOfRange'));assert((await text('q-sat')).includes('63'));assert.equal(await text('q-bytes'),'00 3E');
     await page.fill('#q-delta','2147483647');assert((await text('q-try')).startsWith('Overflow'));
     await page.fill('#q-delta','NaN');assert((await text('q-error')).length>0);await page.fill('#q-delta','2');
-    for(let i=0;i<8;i++){await page.selectOption('#rule',String(i));assert((await text('rule-id')).startsWith('SSN100'+(i+1)));}
+    await page.locator('[data-wpreset="turn"]').click();assert((await text('w-result')).includes('15'));
+    await page.locator('[data-wpreset="back"]').click();assert((await text('w-result')).includes('335'));
+    await page.fill('#w-json-in','360');assert((await text('w-json-status')).includes('JsonException'));
+    await page.locator('[data-fpreset="ulp"]').click();assert.equal(await text('f-text'),'0.00000000023283064365386962890625');
+    await page.locator('[data-fpreset="sqrtneg"]').click();assert.equal(await text('f-status'),'OutOfRange');
+    await page.locator('[data-fpreset="ovf"]').click();assert.equal(await text('f-status'),'Overflow');
+    await page.locator('[data-fpreset="third"]').click();
+    for(let i=0;i<9;i++){await page.selectOption('#rule',String(i));assert((await text('rule-id')).startsWith('SSN100'+(i+1)));}
+    await page.selectOption('#rule','0');const beforeFix=await text('rule-code');await page.locator('#rule-toggle-fix').click();assert.notEqual(await text('rule-code'),beforeFix);await page.locator('#rule-toggle-fix').click();
+    assert((await text('s-summary')).includes('256 in 512-bit groups'));
+    await page.locator('#s-length').fill('11');
     await page.selectOption('#s-width','256');assert((await text('s-summary')).includes('8 in 256-bit groups'));
     for(const [contract,status] of [['overlap','OverlappingBuffers'],['length','LengthMismatch'],['small','DestinationTooSmall']]){await page.selectOption('#s-contract',contract);assert((await text('s-summary')).startsWith(status));assert.equal(await page.locator('.lane').count(),0);}
     await page.selectOption('#s-contract','valid');await page.selectOption('#s-width','128');assert((await text('s-summary')).includes('8 in 128-bit groups'));
@@ -41,7 +53,11 @@ async function main(){
     await page.locator('#s-length').fill('0');assert((await text('s-summary')).includes('0 lanes'));assert.equal(await page.locator('.lane').count(),0);
     await page.selectOption('#s-width','256');await page.locator('#s-length').fill('12');assert((await text('s-summary')).includes('4 in 128-bit groups'));
     await page.locator('#s-length').fill('4');assert((await text('s-summary')).includes('widest executed 128'));
-    await page.locator('#s-length').fill('11');await page.selectOption('#s-width','256');
+    await page.locator('#s-length').fill('271');await page.selectOption('#s-width','512');
+    await page.selectOption('#s-kernel','i32-mul');assert((await text('s-code')).includes('MultiplyBatch'));await page.selectOption('#s-kernel','i32-add');
+    await page.locator('[data-dpreset="third"]').click();assert((await text('d-flags')).includes('Inexact'));
+    await page.locator('input.d-trap[value="Inexact"]').check();assert((await text('d-status')).includes('Trapped'));
+    await page.locator('input.d-trap[value="Inexact"]').uncheck();
     await page.locator('[data-preset="byte"]').click();
     await page.selectOption('#c-type','byte');await page.fill('#c-input','256');
     await page.selectOption('#rule','0');

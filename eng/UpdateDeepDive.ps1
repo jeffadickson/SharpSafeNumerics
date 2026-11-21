@@ -17,7 +17,7 @@ $raw = & dotnet run --project $project -c Release --no-build
 if ($LASTEXITCODE -ne 0) { throw 'Exporter failed' }
 $json = ($raw -join "`n").Trim()
 $parsed = $json | ConvertFrom-Json
-if ($parsed.cases.Count -ne 2424) { throw 'Unexpected fixture scope; review before updating the document' }
+if ($parsed.cases.Count -ne 2659) { throw 'Unexpected fixture scope; review before updating the document' }
 $revision = (& git -C $repo rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0) { throw 'Cannot identify source revision' }
 $content = [IO.File]::ReadAllText($page)
@@ -27,4 +27,4 @@ $content = [regex]::Replace($content, $pattern, [Text.RegularExpressions.MatchEv
 $content = [regex]::Replace($content, 'Package source snapshot: [0-9a-f]{40}', "Package source snapshot: $revision")
 [IO.File]::WriteAllText($page, $content)
 [IO.File]::WriteAllText((Join-Path $ArtifactDirectory 'deep-dive-fixtures.json'), $json)
-Write-Output "Updated 2424 fixtures; source $revision; native width $($parsed.nativeBits)."
+Write-Output "Updated 2659 fixtures; source $revision; native width $($parsed.nativeBits)."
