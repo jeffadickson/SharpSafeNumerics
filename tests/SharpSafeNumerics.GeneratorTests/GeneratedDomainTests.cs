@@ -472,6 +472,132 @@ public sealed class GeneratedDomainTests
             Assert.True(chars[..charCount].SequenceEqual(text), context);
         }
     }
+
+    [Fact]
+    public void Domain_to_domain_and_extended_arithmetic_operations_work_and_reject_invalid()
+    {
+        var a = (SignedTen)3;
+        var b = (SignedTen)(-4);
+        SignedTen invalid = default;
+
+        Assert.Equal(ArithmeticError.None, a.TryAdd(b, out var sum));
+        Assert.Equal(-1, sum.Value);
+        Assert.Equal(ArithmeticError.Uninitialized, a.TryAdd(invalid, out _));
+        Assert.Equal(ArithmeticError.Uninitialized, invalid.TryAdd(a, out _));
+
+        Assert.Equal(ArithmeticError.None, a.TrySubtract(b, out var diff));
+        Assert.Equal(7, diff.Value);
+        Assert.Equal(ArithmeticError.Uninitialized, a.TrySubtract(invalid, out _));
+
+        Assert.Equal(-1, a.Add(b).Value.Value);
+        Assert.Equal(7, a.Subtract(b).Value.Value);
+        Assert.Equal(ArithmeticError.Uninitialized, a.Add(invalid).Error);
+        Assert.Equal(ArithmeticError.Uninitialized, invalid.Subtract(a).Error);
+
+        Assert.Equal(ArithmeticError.None, a.TryMultiply(-3, out var prodScalar));
+        Assert.Equal(-9, prodScalar.Value);
+        Assert.Equal(ArithmeticError.OutOfRange, a.TryMultiply(b, out var prodOor));
+        Assert.Equal(default, prodOor);
+        Assert.Equal(ArithmeticError.None, ((SignedTen)2).TryMultiply((SignedTen)(-5), out var prodDomain));
+        Assert.Equal(-10, prodDomain.Value);
+
+        Assert.Equal(ArithmeticError.None, ((SignedTen)(-9)).TryDivide(3, out var quotScalar));
+        Assert.Equal(-3, quotScalar.Value);
+        Assert.Equal(ArithmeticError.DivideByZero, a.TryDivide(0, out _));
+        Assert.Equal(ArithmeticError.DivideByZero, a.TryDivide((SignedTen)0, out _));
+        Assert.Equal(ArithmeticError.None, ((SignedTen)(-8)).TryDivide(b, out var quotDomain));
+        Assert.Equal(2, quotDomain.Value);
+
+        Assert.Equal(ArithmeticError.None, b.TryNegate(out var neg));
+        Assert.Equal(4, neg.Value);
+        Assert.Equal(ArithmeticError.Uninitialized, invalid.TryNegate(out _));
+
+        Assert.Equal(b, SignedTen.Min(a, b));
+        Assert.Equal(a, SignedTen.Max(a, b));
+        Assert.Equal(invalid, SignedTen.Min(invalid, b));
+        Assert.Equal(b, SignedTen.Max(invalid, b));
+    }
+
+    [Fact]
+    public void WrapWithinDomain_wraps_exactly_for_unsigned_signed_and_Int128()
+    {
+        var deg = (HeadingDegrees)350;
+        Assert.Equal(10, deg.Add(20).Value.Value);
+        Assert.Equal(350, ((HeadingDegrees)10).Subtract(20).Value.Value);
+        Assert.Equal(10, deg.Add((HeadingDegrees)20).Value.Value);
+        Assert.Equal(350, ((HeadingDegrees)10).Subtract((HeadingDegrees)20).Value.Value);
+        Assert.Equal(5, ((HeadingDegrees)5).Add(3600).Value.Value);
+
+        var signedDeg = (SignedAngle)170;
+        Assert.Equal(-170, signedDeg.Add(20).Value.Value);
+        Assert.Equal(170, ((SignedAngle)(-170)).Subtract(20).Value.Value);
+        Assert.Equal(-170, signedDeg.Subtract(-20).Value.Value);
+
+        var w128 = (WrappedS128)Int128.MaxValue;
+        Assert.Equal(Int128.MinValue + 1, w128.Add(Int128.One).Value.Value);
+        Assert.Equal(Int128.MaxValue, ((WrappedS128)(Int128.MinValue + 1)).Subtract(Int128.One).Value.Value);
+    }
+
+    [Fact]
+    public void Generated_JsonConverter_round_trips_and_rejects_out_of_range_or_invalid()
+    {
+        var port = (JsonPort)8080;
+        string json = System.Text.Json.JsonSerializer.Serialize(port);
+        Assert.Equal("8080", json);
+        var roundTripped = System.Text.Json.JsonSerializer.Deserialize<JsonPort>(json);
+        Assert.Equal(port, roundTripped);
+
+        Assert.Throws<System.Text.Json.JsonException>(() => System.Text.Json.JsonSerializer.Deserialize<JsonPort>("0"));
+        Assert.Throws<System.Text.Json.JsonException>(() => System.Text.Json.JsonSerializer.Deserialize<JsonPort>("70000"));
+        Assert.Throws<System.Text.Json.JsonException>(() => System.Text.Json.JsonSerializer.Serialize(default(JsonPort)));
+
+        var wide = (JsonWide128)Int128.Parse("12345678901234567890123456", CultureInfo.InvariantCulture);
+        string wideJson = System.Text.Json.JsonSerializer.Serialize(wide);
+        Assert.Equal("\"12345678901234567890123456\"", wideJson);
+        Assert.Equal(wide, System.Text.Json.JsonSerializer.Deserialize<JsonWide128>(wideJson));
+        Assert.Throws<System.Text.Json.JsonException>(() => System.Text.Json.JsonSerializer.Deserialize<JsonWide128>("\"99999999999999999999999999999999999\""));
+    }
+
+    [Fact]
+    public void BoundedFixed_domain_supports_quantized_arithmetic_bounds_and_binary_codec()
+    {
+        Assert.Equal(16, ThrottleQ16.FractionalBits);
+        Assert.Equal(65536L, ThrottleQ16.Scale);
+        Assert.Equal("ratio", ThrottleQ16.Unit);
+
+        ThrottleQ16 zero = default;
+        Assert.True(zero.IsValid);
+        Assert.Equal(0L, zero.RawValue);
+        Assert.Equal("0", zero.ToString());
+
+        var half = ThrottleQ16.FromRatio(1, 2).Value;
+        var quarter = ThrottleQ16.FromRatio(1, 4).Value;
+        Assert.Equal(32768L, half.RawValue);
+        Assert.Equal("32768/2^16", half.ToString());
+
+        Assert.Equal(49152L, half.Add(quarter).Value.RawValue);
+        Assert.Equal(16384L, half.Subtract(quarter).Value.RawValue);
+        Assert.Equal(8192L, half.Multiply(quarter).Value.RawValue);
+        Assert.Equal(ArithmeticError.Overflow, half.Divide(quarter).Error); // 2.0 > max 1.0
+        Assert.Equal(32768L, quarter.Divide(half).Value.RawValue);
+        Assert.Equal(ArithmeticError.Underflow, quarter.Negate().Error); // -0.25 < min 0.0
+        Assert.Equal(ArithmeticError.Inexact, ThrottleQ16.FromRatio(1, 3).Error);
+        Assert.Equal(21845L, ThrottleQ16.FromRatio(1, 3, FixedRounding.ToEven).Value.RawValue);
+        Assert.Equal(1L, ThrottleQ16.FromInt64(1).Value.ToInt64().Value);
+        Assert.Equal(ArithmeticError.Inexact, half.ToInt64().Error);
+        Assert.Equal(0L, half.ToInt64(FixedRounding.ToEven).Value);
+
+        Span<byte> wire = stackalloc byte[8];
+        Assert.True(half.TryWrite(wire, out int written) && written == 8);
+        Assert.True(ThrottleQ16.TryRead(wire, out var decoded) && decoded == half);
+        Assert.False(ThrottleQ16.TryRead(wire[..7], out _));
+
+        SignedGainQ8 invalid = default;
+        Assert.False(invalid.IsValid);
+        Assert.Equal("<invalid>", invalid.ToString());
+        Assert.Equal(ArithmeticError.Uninitialized, invalid.Negate().Error);
+        Assert.Equal(-256L, SignedGainQ8.FromInt64(1).Value.Negate().Value.RawValue);
+    }
 }
 
 // Public and internal declarations exercise the standard build-time generator path.
@@ -552,3 +678,27 @@ internal readonly partial struct FullNative : IDomainFixture<FullNative, nint>;
 
 [BoundedInteger(typeof(nuint), "0", "4294967295")]
 internal readonly partial struct FullUNative : IDomainFixture<FullUNative, nuint>;
+
+[BoundedInteger(typeof(int), "-10", "10")]
+internal readonly partial struct SignedTen;
+
+[BoundedInteger(typeof(ushort), "0", "359", OverflowPolicy = ArithmeticPolicy.Wrap, WrapWithinDomain = true)]
+internal readonly partial struct HeadingDegrees;
+
+[BoundedInteger(typeof(short), "-180", "179", OverflowPolicy = ArithmeticPolicy.Wrap, WrapWithinDomain = true)]
+internal readonly partial struct SignedAngle;
+
+[BoundedInteger(typeof(Int128), "-170141183460469231731687303715884105727", "170141183460469231731687303715884105727", OverflowPolicy = ArithmeticPolicy.Wrap, WrapWithinDomain = true)]
+internal readonly partial struct WrappedS128;
+
+[BoundedInteger(typeof(ushort), "1", "65535", GenerateJsonConverter = true)]
+internal readonly partial struct JsonPort;
+
+[BoundedInteger(typeof(Int128), "-1000000000000000000000000000", "1000000000000000000000000000", GenerateJsonConverter = true)]
+internal readonly partial struct JsonWide128;
+
+[BoundedFixed(16, 0, 65536, DefaultPolicy = DefaultValuePolicy.ZeroValid, Endianness = IntegerEndianness.BigEndian, Unit = "ratio")]
+public readonly partial struct ThrottleQ16;
+
+[BoundedFixed(8, -1024, 1024)]
+internal readonly partial struct SignedGainQ8;

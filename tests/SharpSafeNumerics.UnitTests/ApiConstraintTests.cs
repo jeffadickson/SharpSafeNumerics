@@ -37,12 +37,20 @@ public sealed class ApiConstraintTests
     [InlineData(nameof(SafeInteger.TrySubtract))]
     [InlineData(nameof(SafeInteger.TryMultiply))]
     [InlineData(nameof(SafeInteger.TryDivide))]
+    [InlineData(nameof(SafeInteger.TryRemainder))]
+    [InlineData(nameof(SafeInteger.TryDivRem))]
     [InlineData(nameof(SafeInteger.TryNegate))]
+    [InlineData(nameof(SafeInteger.TryAbs))]
+    [InlineData(nameof(SafeInteger.TryShiftLeft))]
+    [InlineData(nameof(SafeInteger.TryShiftRight))]
     [InlineData(nameof(SafeInteger.TryInRange))]
+    [InlineData(nameof(SafeInteger.TryClamp))]
     [InlineData(nameof(SafeInteger.TryConvert))]
     [InlineData(nameof(SafeInteger.Add))]
     [InlineData(nameof(SafeInteger.Subtract))]
     [InlineData(nameof(SafeInteger.Multiply))]
+    [InlineData(nameof(SafeInteger.Divide))]
+    [InlineData(nameof(SafeInteger.Negate))]
     public void SafeInteger_preserves_generic_math_contracts(string name)
     {
         var method = Assert.Single(typeof(SafeInteger).GetMethods(BindingFlags.Public | BindingFlags.Static),

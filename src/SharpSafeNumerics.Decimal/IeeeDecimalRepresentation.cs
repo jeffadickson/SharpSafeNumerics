@@ -54,20 +54,20 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
     public static IeeeDecimalResult<bool> IsCanonical(T value, IeeeDecimalContext context = default)
     {
         if (!RepresentationValid(context)) return RepresentationFailure<bool>();
-        var canonical = IeeeDecimalCodec<T>.Encode(IeeeDecimalCodec<T>.Decode(value));
+        var canonical = IeeeDecimalCodec<T>.EncodeFast(IeeeDecimalCodec<T>.DecodeFast(value));
         return RepresentationResult(EncodeRaw(value, false) == EncodeRaw(canonical, false), 0, context);
     }
 
     /// <summary>Returns whether the representation is a signaling NaN; never signals.</summary>
-    public static IeeeDecimalResult<bool> IsSignaling(T value, IeeeDecimalContext context = default) => RepresentationValid(context) ? RepresentationResult(IeeeDecimalCodec<T>.Decode(value).Kind == DecimalKind.SignalingNaN, 0, context) : RepresentationFailure<bool>();
+    public static IeeeDecimalResult<bool> IsSignaling(T value, IeeeDecimalContext context = default) => RepresentationValid(context) ? RepresentationResult(IeeeDecimalCodec<T>.DecodeFast(value).Kind == DecimalKind.SignalingNaN, 0, context) : RepresentationFailure<bool>();
     /// <summary>Returns the sign bit, including signs of zeros and NaNs.</summary>
     public static IeeeDecimalResult<bool> IsSignMinus(T value, IeeeDecimalContext context = default) => RepresentationValid(context) ? RepresentationResult(T.IsNegative(value), 0, context) : RepresentationFailure<bool>();
     /// <summary>Classifies as negative infinity (-4), normal (-3), subnormal (-2), zero (-1), positive zero (1), subnormal (2), normal (3), infinity (4), quiet NaN (5), or signaling NaN (6).</summary>
     public static IeeeDecimalResult<int> Class(T value, IeeeDecimalContext context = default)
     {
         if (!RepresentationValid(context)) return RepresentationFailure<int>();
-        var p = IeeeDecimalCodec<T>.Decode(value);
-        int c = p.Kind == DecimalKind.SignalingNaN ? 6 : p.Kind == DecimalKind.QuietNaN ? 5 : p.Kind == DecimalKind.Infinity ? 4 : T.IsZero(value) ? 1 : T.IsSubnormal(value) ? 2 : 3;
+        var p = IeeeDecimalCodec<T>.DecodeFast(value);
+        int c = p.Kind == DecimalKind.SignalingNaN ? 6 : p.Kind == DecimalKind.QuietNaN ? 5 : p.Kind == DecimalKind.Infinity ? 4 : p.Coefficient == 0 ? 1 : DecimalUInt128Math.Digits(p.Coefficient) - 1 + p.Exponent < IeeeDecimalCodec<T>.MinExponent + IeeeDecimalCodec<T>.Precision - 1 ? 2 : 3;
         if (c < 5 && p.Negative) c = -c;
         return RepresentationResult(c, 0, context);
     }
@@ -78,7 +78,7 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
     private static IeeeDecimalResult<int> CompareRepresentation(T left, T right, bool signaling, IeeeDecimalContext context)
     {
         if (!RepresentationValid(context)) return RepresentationFailure<int>();
-        var a = IeeeDecimalCodec<T>.Decode(left); var b = IeeeDecimalCodec<T>.Decode(right);
+        var a = IeeeDecimalCodec<T>.DecodeFast(left); var b = IeeeDecimalCodec<T>.DecodeFast(right);
         bool nan = a.Kind is DecimalKind.QuietNaN or DecimalKind.SignalingNaN || b.Kind is DecimalKind.QuietNaN or DecimalKind.SignalingNaN;
         bool invalid = nan && (signaling || a.Kind == DecimalKind.SignalingNaN || b.Kind == DecimalKind.SignalingNaN);
         return RepresentationResult(nan ? 2 : left < right ? -1 : left > right ? 1 : 0, invalid ? IeeeDecimalFlags.Invalid : 0, context);
@@ -97,7 +97,7 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
     }
     private static int TotalCompare(T left, T right)
     {
-        var a = IeeeDecimalCodec<T>.Decode(left); var b = IeeeDecimalCodec<T>.Decode(right);
+        var a = IeeeDecimalCodec<T>.DecodeFast(left); var b = IeeeDecimalCodec<T>.DecodeFast(right);
         if (a.Negative != b.Negative) return a.Negative ? -1 : 1;
         int direction = a.Negative ? -1 : 1;
         bool an = a.Kind is DecimalKind.QuietNaN or DecimalKind.SignalingNaN, bn = b.Kind is DecimalKind.QuietNaN or DecimalKind.SignalingNaN;
@@ -114,14 +114,14 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
     public static IeeeDecimalResult<bool> SameQuantum(T left, T right, IeeeDecimalContext context = default)
     {
         if (!RepresentationValid(context)) return RepresentationFailure<bool>();
-        var a = IeeeDecimalCodec<T>.Decode(left); var b = IeeeDecimalCodec<T>.Decode(right);
+        var a = IeeeDecimalCodec<T>.DecodeFast(left); var b = IeeeDecimalCodec<T>.DecodeFast(right);
         bool an = a.Kind is DecimalKind.QuietNaN or DecimalKind.SignalingNaN, bn = b.Kind is DecimalKind.QuietNaN or DecimalKind.SignalingNaN;
         return RepresentationResult(an && bn || a.Kind == DecimalKind.Infinity && b.Kind == DecimalKind.Infinity || a.Kind == DecimalKind.Finite && b.Kind == DecimalKind.Finite && a.Exponent == b.Exponent, 0, context);
     }
     /// <summary>Returns the stored finite quantum exponent. Nonfinite inputs have no integer quantum.</summary>
     public static IeeeDecimalResult<int> Quantum(T value, IeeeDecimalContext context = default)
     {
-        if (!RepresentationValid(context)) return RepresentationFailure<int>(); var p = IeeeDecimalCodec<T>.Decode(value);
+        if (!RepresentationValid(context)) return RepresentationFailure<int>(); var p = IeeeDecimalCodec<T>.DecodeFast(value);
         return p.Kind == DecimalKind.Finite ? RepresentationResult(p.Exponent, 0, context) : IeeeDecimalResult<int>.Fail(ArithmeticError.NonFinite);
     }
     /// <summary>Returns the next representable value toward positive infinity; NaNs are quieted.</summary>
@@ -130,55 +130,78 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
     public static IeeeDecimalResult<T> NextDown(T value, IeeeDecimalContext context = default) => Adjacent(value, false, context);
     private static IeeeDecimalResult<T> Adjacent(T value, bool up, IeeeDecimalContext context)
     {
-        if (!RepresentationValid(context)) return RepresentationFailure<T>(); var p = IeeeDecimalCodec<T>.Decode(value);
-        if (p.Kind is DecimalKind.QuietNaN or DecimalKind.SignalingNaN) return Finish(IeeeDecimalCodec<T>.Encode(p with { Kind = DecimalKind.QuietNaN }), p.Kind == DecimalKind.SignalingNaN ? IeeeDecimalFlags.Invalid : 0, context);
+        if (!RepresentationValid(context)) return RepresentationFailure<T>(); var p = IeeeDecimalCodec<T>.DecodeFast(value);
+        if (p.Kind is DecimalKind.QuietNaN or DecimalKind.SignalingNaN) return Finish(IeeeDecimalCodec<T>.EncodeFast(p with { Kind = DecimalKind.QuietNaN }), p.Kind == DecimalKind.SignalingNaN ? IeeeDecimalFlags.Invalid : 0, context);
         return Finish(up ? T.BitIncrement(value) : T.BitDecrement(value), 0, context);
     }
     /// <summary>Scales by an integral power of ten, rounding once under the context.</summary>
     public static IeeeDecimalResult<T> ScaleB(T value, int scale, IeeeDecimalContext context = default)
     {
-        if (!RepresentationValid(context)) return RepresentationFailure<T>(); var p = IeeeDecimalCodec<T>.Decode(value);
-        if (p.Kind != DecimalKind.Finite) return AdjacentSpecial(value, context);
+        if (!RepresentationValid(context)) return RepresentationFailure<T>(); var p = IeeeDecimalCodec<T>.DecodeFast(value);
+        if (p.Kind != DecimalKind.Finite) return AdjacentSpecialFast(p, context);
         // Saturating the exponent outside the format range bounds work without changing rounding.
         long exponent = (long)p.Exponent + scale; int bounded = (int)Math.Clamp(exponent, IeeeDecimalCodec<T>.MinExponent - IeeeDecimalCodec<T>.Precision - 2, IeeeDecimalCodec<T>.MaxExponent + IeeeDecimalCodec<T>.Precision + 2);
-        return Round(p.Coefficient, BigInteger.One, bounded, p.Negative, bounded, context);
+        return RoundFast(p.Coefficient, 1, bounded, p.Negative, bounded, context);
     }
-    private static IeeeDecimalResult<T> AdjacentSpecial(T value, IeeeDecimalContext context)
-    {
-        var p = IeeeDecimalCodec<T>.Decode(value); return Finish(IeeeDecimalCodec<T>.Encode(p.Kind == DecimalKind.SignalingNaN ? p with { Kind = DecimalKind.QuietNaN } : p), p.Kind == DecimalKind.SignalingNaN ? IeeeDecimalFlags.Invalid : 0, context);
-    }
+    private static IeeeDecimalResult<T> AdjacentSpecialFast(FastParts p, IeeeDecimalContext context) =>
+        Finish(IeeeDecimalCodec<T>.EncodeFast(p.Kind == DecimalKind.SignalingNaN ? p with { Kind = DecimalKind.QuietNaN } : p), p.Kind == DecimalKind.SignalingNaN ? IeeeDecimalFlags.Invalid : 0, context);
     /// <summary>Rounds to an integral value in the selected direction without signaling inexact.</summary>
     public static IeeeDecimalResult<T> RoundToIntegral(T value, IeeeDecimalContext context = default) => Integral(value, false, context);
     /// <summary>Rounds to an integral value in the selected direction and signals discarded fractional digits.</summary>
     public static IeeeDecimalResult<T> RoundToIntegralExact(T value, IeeeDecimalContext context = default) => Integral(value, true, context);
     private static IeeeDecimalResult<T> Integral(T value, bool exact, IeeeDecimalContext context)
     {
-        if (!RepresentationValid(context)) return RepresentationFailure<T>(); var p = IeeeDecimalCodec<T>.Decode(value);
-        if (p.Kind != DecimalKind.Finite) return AdjacentSpecial(value, context);
-        if (p.Exponent >= 0) return Finish(IeeeDecimalCodec<T>.Encode(p), 0, context);
-        var divisor = BigInteger.Pow(10, -p.Exponent); var q = BigInteger.DivRem(p.Coefficient, divisor, out var remainder);
-        bool increment = context.Rounding switch
+        if (!RepresentationValid(context)) return RepresentationFailure<T>(); var p = IeeeDecimalCodec<T>.DecodeFast(value);
+        if (p.Kind != DecimalKind.Finite) return AdjacentSpecialFast(p, context);
+        if (p.Exponent >= 0) return Finish(IeeeDecimalCodec<T>.EncodeFast(p), 0, context);
+        int negExp = -p.Exponent;
+        UInt128 q;
+        bool nonzeroRem;
+        bool increment;
+        if (negExp > IeeeDecimalCodec<T>.Precision)
         {
-            IeeeDecimalRounding.TowardPositive => !p.Negative && !remainder.IsZero,
-            IeeeDecimalRounding.TowardNegative => p.Negative && !remainder.IsZero,
-            IeeeDecimalRounding.ToNearestAway => remainder * 2 >= divisor,
-            IeeeDecimalRounding.ToNearestEven => remainder * 2 > divisor || remainder * 2 == divisor && !q.IsEven,
-            _ => false
-        };
+            q = 0;
+            nonzeroRem = p.Coefficient != 0;
+            increment = nonzeroRem && context.Rounding switch
+            {
+                IeeeDecimalRounding.TowardPositive => !p.Negative,
+                IeeeDecimalRounding.TowardNegative => p.Negative,
+                _ => false
+            };
+        }
+        else
+        {
+            UInt128 divisor = DecimalUInt128Math.Pow10[negExp];
+            (q, UInt128 remainder) = UInt128.DivRem(p.Coefficient, divisor);
+            nonzeroRem = remainder != 0;
+            increment = nonzeroRem && IncrementFast(q, remainder, divisor, p.Negative, context.Rounding);
+        }
         if (increment) q++;
-        return Finish(IeeeDecimalCodec<T>.Encode(p with { Coefficient = q, Exponent = 0 }), exact && !remainder.IsZero ? IeeeDecimalFlags.Inexact : 0, context);
+        return Finish(IeeeDecimalCodec<T>.EncodeFast(p with { Coefficient = q, Exponent = 0 }), exact && nonzeroRem ? IeeeDecimalFlags.Inexact : 0, context);
     }
     /// <summary>Extracts the canonical NaN diagnostic payload; non-NaNs return minus one without signaling.</summary>
     public static IeeeDecimalResult<BigInteger> GetPayload(T value, IeeeDecimalContext context = default)
     {
-        if (!RepresentationValid(context)) return RepresentationFailure<BigInteger>(); var p = IeeeDecimalCodec<T>.Decode(value);
-        return RepresentationResult(p.Kind is DecimalKind.QuietNaN or DecimalKind.SignalingNaN ? p.Payload : -BigInteger.One, 0, context);
+        if (!RepresentationValid(context)) return RepresentationFailure<BigInteger>(); var p = IeeeDecimalCodec<T>.DecodeFast(value);
+        return RepresentationResult(p.Kind is DecimalKind.QuietNaN or DecimalKind.SignalingNaN ? (BigInteger)p.Payload : -BigInteger.One, 0, context);
+    }
+    /// <summary>Extracts the canonical NaN diagnostic payload without allocation; non-NaNs return -1 without signaling.</summary>
+    public static IeeeDecimalResult<Int128> GetPayloadBits(T value, IeeeDecimalContext context = default)
+    {
+        if (!RepresentationValid(context)) return RepresentationFailure<Int128>(); var p = IeeeDecimalCodec<T>.DecodeFast(value);
+        return RepresentationResult(p.Kind is DecimalKind.QuietNaN or DecimalKind.SignalingNaN ? (Int128)p.Payload : (Int128)(-1), 0, context);
     }
     /// <summary>Creates a positive NaN with a canonical diagnostic payload, without signaling.</summary>
     public static IeeeDecimalResult<T> CreateNaN(BigInteger payload, bool signaling = false, IeeeDecimalContext context = default)
     {
-        if (!RepresentationValid(context) || payload < 0 || payload >= BigInteger.Pow(10, IeeeDecimalCodec<T>.Precision - 1)) return RepresentationFailure<T>();
-        return Finish(IeeeDecimalCodec<T>.Encode(new(false, 0, 0, signaling ? DecimalKind.SignalingNaN : DecimalKind.QuietNaN, payload)), 0, context);
+        if (!RepresentationValid(context) || payload < 0 || payload >= (BigInteger)DecimalUInt128Math.Pow10[IeeeDecimalCodec<T>.Precision - 1]) return RepresentationFailure<T>();
+        return Finish(IeeeDecimalCodec<T>.EncodeFast(new(false, 0, 0, signaling ? DecimalKind.SignalingNaN : DecimalKind.QuietNaN, (UInt128)payload)), 0, context);
+    }
+    /// <summary>Creates a positive NaN with a canonical diagnostic payload without allocation and without signaling.</summary>
+    public static IeeeDecimalResult<T> CreateNaNBits(UInt128 payload, bool signaling = false, IeeeDecimalContext context = default)
+    {
+        if (!RepresentationValid(context) || payload >= DecimalUInt128Math.Pow10[IeeeDecimalCodec<T>.Precision - 1]) return RepresentationFailure<T>();
+        return Finish(IeeeDecimalCodec<T>.EncodeFast(new(false, 0, 0, signaling ? DecimalKind.SignalingNaN : DecimalKind.QuietNaN, payload)), 0, context);
     }
     /// <summary>Creates a quiet NaN from an admissible nonnegative integral payload operand; otherwise returns positive zero without signaling.</summary>
     public static IeeeDecimalResult<T> SetPayload(T payload) => PayloadOperand(payload, false, default);
@@ -199,21 +222,51 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
     private static IeeeDecimalResult<T> IntegerPayload<TInteger>(TInteger payload, bool signaling, IeeeDecimalContext context) where TInteger : struct, IBinaryInteger<TInteger>
     {
         if (!Valid(context) || !ConversionIntegerSupported<TInteger>()) return RepresentationFailure<T>();
-        var integer = BigInteger.CreateChecked(payload);
-        if (integer < 0 || integer >= BigInteger.Pow(10, IeeeDecimalCodec<T>.Precision - 1)) return Finish(IeeeDecimalCodec<T>.Encode(new(false, 0, 0)), 0, context);
-        return CreateNaN(integer, signaling, context);
+        if (SafeInteger.TryConvert<TInteger, UInt128>(payload, out UInt128 bits) != ArithmeticError.None || bits >= DecimalUInt128Math.Pow10[IeeeDecimalCodec<T>.Precision - 1])
+            return Finish(IeeeDecimalCodec<T>.EncodeFast(new(false, 0, 0)), 0, context);
+        return CreateNaNBits(bits, signaling, context);
     }
     private static IeeeDecimalResult<T> PayloadOperand(T payload, bool signaling, IeeeDecimalContext context)
     {
         if (!RepresentationValid(context)) return RepresentationFailure<T>();
-        var p = IeeeDecimalCodec<T>.Decode(payload);
-        if (p.Kind != DecimalKind.Finite || p.Negative && !p.Coefficient.IsZero || !TryInteger(p, out var integer) || integer >= BigInteger.Pow(10, IeeeDecimalCodec<T>.Precision - 1)) return Finish(IeeeDecimalCodec<T>.Encode(new(false, 0, 0)), 0, context);
-        return CreateNaN(integer, signaling, context);
+        var p = IeeeDecimalCodec<T>.DecodeFast(payload);
+        if (!TryFastIntegerPayload(p, out UInt128 integer))
+            return Finish(IeeeDecimalCodec<T>.EncodeFast(new(false, 0, 0)), 0, context);
+        return CreateNaNBits(integer, signaling, context);
+    }
+    private static bool TryFastIntegerPayload(FastParts p, out UInt128 payload)
+    {
+        payload = 0;
+        if (p.Kind != DecimalKind.Finite || (p.Negative && p.Coefficient != 0)) return false;
+        if (p.Coefficient == 0) return true;
+        int maxDigits = IeeeDecimalCodec<T>.Precision - 1;
+        UInt128 maxPayload = DecimalUInt128Math.Pow10[maxDigits];
+        if (p.Exponent >= 0)
+        {
+            if (p.Exponent >= maxDigits) return false;
+            UInt128 scale = DecimalUInt128Math.Pow10[p.Exponent];
+            if (p.Coefficient > (maxPayload - 1) / scale) return false;
+            payload = p.Coefficient * scale;
+            return true;
+        }
+        int negExp = -p.Exponent;
+        if (negExp >= IeeeDecimalCodec<T>.Precision) return false;
+        UInt128 div = DecimalUInt128Math.Pow10[negExp];
+        (UInt128 q, UInt128 r) = UInt128.DivRem(p.Coefficient, div);
+        if (r != 0 || q >= maxPayload) return false;
+        payload = q;
+        return true;
     }
     /// <summary>Returns the unsigned binary-integer decimal interchange encoding.</summary>
     public static IeeeDecimalResult<BigInteger> EncodeBinary(T value, IeeeDecimalContext context = default) => EncodeInterchange(value, false, context);
     /// <summary>Returns the unsigned densely-packed decimal interchange encoding.</summary>
     public static IeeeDecimalResult<BigInteger> EncodeDecimal(T value, IeeeDecimalContext context = default) => EncodeInterchange(value, true, context);
+    /// <summary>Returns the unsigned binary-integer decimal interchange encoding as <see cref="UInt128"/> without allocation.</summary>
+    public static IeeeDecimalResult<UInt128> EncodeBinaryBits(T value, IeeeDecimalContext context = default) =>
+        RepresentationValid(context) ? RepresentationResult(EncodeRaw(value, false), 0, context) : RepresentationFailure<UInt128>();
+    /// <summary>Returns the unsigned densely-packed decimal interchange encoding as <see cref="UInt128"/> without allocation.</summary>
+    public static IeeeDecimalResult<UInt128> EncodeDecimalBits(T value, IeeeDecimalContext context = default) =>
+        RepresentationValid(context) ? RepresentationResult(EncodeRaw(value, true), 0, context) : RepresentationFailure<UInt128>();
     private static UInt128 EncodeRaw(T value, bool dpd)
     {
         if (typeof(T) == typeof(Decimal32))
@@ -231,30 +284,41 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
     public static IeeeDecimalResult<T> DecodeBinary(BigInteger encoding, IeeeDecimalContext context = default) => DecodeInterchange(encoding, false, context);
     /// <summary>Decodes an unsigned densely-packed decimal encoding, preserving special values.</summary>
     public static IeeeDecimalResult<T> DecodeDecimal(BigInteger encoding, IeeeDecimalContext context = default) => DecodeInterchange(encoding, true, context);
-    private static IeeeDecimalResult<T> DecodeInterchange(BigInteger encoding, bool dpd, IeeeDecimalContext context)
+    /// <summary>Decodes an unsigned binary-integer decimal encoding from <see cref="UInt128"/> without allocation, preserving special values.</summary>
+    public static IeeeDecimalResult<T> DecodeBinaryBits(UInt128 encoding, IeeeDecimalContext context = default) => DecodeInterchangeBits(encoding, false, context);
+    /// <summary>Decodes an unsigned densely-packed decimal encoding from <see cref="UInt128"/> without allocation, preserving special values.</summary>
+    public static IeeeDecimalResult<T> DecodeDecimalBits(UInt128 encoding, IeeeDecimalContext context = default) => DecodeInterchangeBits(encoding, true, context);
+    private static IeeeDecimalResult<T> DecodeInterchangeBits(UInt128 encoding, bool dpd, IeeeDecimalContext context)
     {
         if (!RepresentationValid(context)) return RepresentationFailure<T>();
-        int bits = typeof(T) == typeof(Decimal32) ? 32 : typeof(T) == typeof(Decimal64) ? 64 : 128;
-        if (encoding < 0 || encoding >= BigInteger.One << bits) return RepresentationFailure<T>();
         if (typeof(T) == typeof(Decimal32))
         {
+            if (encoding > uint.MaxValue) return RepresentationFailure<T>();
             var result32 = dpd ? Decimal32.DecodeDecimal((uint)encoding) : Decimal32.DecodeBinary((uint)encoding);
             return Finish(Unsafe.As<Decimal32, T>(ref result32), 0, context);
         }
         if (typeof(T) == typeof(Decimal64))
         {
+            if (encoding > ulong.MaxValue) return RepresentationFailure<T>();
             var result64 = dpd ? Decimal64.DecodeDecimal((ulong)encoding) : Decimal64.DecodeBinary((ulong)encoding);
             return Finish(Unsafe.As<Decimal64, T>(ref result64), 0, context);
         }
-        var result128 = dpd ? Decimal128.DecodeDecimal((UInt128)encoding) : Decimal128.DecodeBinary((UInt128)encoding);
+        var result128 = dpd ? Decimal128.DecodeDecimal(encoding) : Decimal128.DecodeBinary(encoding);
         return Finish(Unsafe.As<Decimal128, T>(ref result128), 0, context);
+    }
+    private static IeeeDecimalResult<T> DecodeInterchange(BigInteger encoding, bool dpd, IeeeDecimalContext context)
+    {
+        if (!RepresentationValid(context)) return RepresentationFailure<T>();
+        int bits = typeof(T) == typeof(Decimal32) ? 32 : typeof(T) == typeof(Decimal64) ? 64 : 128;
+        if (encoding < 0 || encoding >= BigInteger.One << bits) return RepresentationFailure<T>();
+        return DecodeInterchangeBits((UInt128)encoding, dpd, context);
     }
     /// <summary>Parses invariant decimal syntax, Infinity, NaN or sNaN with optional diagnostic digits, rounding once under the context. Whitespace and grouping are rejected.</summary>
     public static IeeeDecimalResult<T> Parse(ReadOnlySpan<char> text, IeeeDecimalContext context = default)
     {
         if (!RepresentationValid(context) || text.IsEmpty) return RepresentationFailure<T>();
         bool negative = text[0] == '-'; if (text[0] is '-' or '+') text = text[1..]; if (text.IsEmpty) return RepresentationFailure<T>();
-        if (text.SequenceEqual("Infinity")) return Finish(IeeeDecimalCodec<T>.Encode(new(negative, 0, 0, DecimalKind.Infinity)), 0, context);
+        if (text.SequenceEqual("Infinity")) return Finish(IeeeDecimalCodec<T>.EncodeFast(new(negative, 0, 0, DecimalKind.Infinity)), 0, context);
         bool signaling = text.StartsWith("sNaN", StringComparison.Ordinal); bool nan = signaling || text.StartsWith("NaN", StringComparison.Ordinal);
         if (nan)
         {
@@ -287,19 +351,43 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
         int bounded = (int)Math.Clamp(effective, (long)IeeeDecimalCodec<T>.MinExponent - coefficient.ToString(CultureInfo.InvariantCulture).Length - 2, IeeeDecimalCodec<T>.MaxExponent + IeeeDecimalCodec<T>.Precision + 2);
         return Round(coefficient, BigInteger.One, bounded, negative, bounded, context);
     }
-    /// <summary>Writes invariant exact coefficient/exponent syntax, including signed zeros, NaN signaling state and payload. Returns characters written or a typed failure when the destination is too short.</summary>
+    /// <summary>Writes invariant exact coefficient/exponent syntax, including signed zeros, NaN signaling state and payload, directly into the span without heap allocation. Returns characters written or a typed failure when the destination is too short.</summary>
     public static IeeeDecimalResult<int> Format(T value, Span<char> destination, IeeeDecimalContext context = default)
     {
-        if (!RepresentationValid(context)) return RepresentationFailure<int>(); var p = IeeeDecimalCodec<T>.Decode(value);
-        string sign = p.Negative ? "-" : "";
-        string text = p.Kind switch
+        if (!RepresentationValid(context)) return RepresentationFailure<int>();
+        var p = IeeeDecimalCodec<T>.DecodeFast(value);
+        // Format into a bounded stack buffer first so a short destination stays untouched on failure.
+        Span<char> scratch = stackalloc char[64];
+        int pos = 0;
+        if (p.Negative) scratch[pos++] = '-';
+        switch (p.Kind)
         {
-            DecimalKind.Infinity => sign + "Infinity",
-            DecimalKind.SignalingNaN => sign + "sNaN" + p.Payload.ToString(CultureInfo.InvariantCulture),
-            DecimalKind.QuietNaN => sign + "NaN" + p.Payload.ToString(CultureInfo.InvariantCulture),
-            _ => sign + p.Coefficient.ToString(CultureInfo.InvariantCulture) + "E" + p.Exponent.ToString(CultureInfo.InvariantCulture)
-        };
-        if (!text.AsSpan().TryCopyTo(destination)) return RepresentationFailure<int>(); return RepresentationResult(text.Length, 0, context);
+            case DecimalKind.Infinity:
+                "Infinity".AsSpan().CopyTo(scratch[pos..]);
+                pos += 8;
+                break;
+            case DecimalKind.SignalingNaN:
+                "sNaN".AsSpan().CopyTo(scratch[pos..]);
+                pos += 4;
+                p.Payload.TryFormat(scratch[pos..], out int snWritten, default, CultureInfo.InvariantCulture);
+                pos += snWritten;
+                break;
+            case DecimalKind.QuietNaN:
+                "NaN".AsSpan().CopyTo(scratch[pos..]);
+                pos += 3;
+                p.Payload.TryFormat(scratch[pos..], out int qnWritten, default, CultureInfo.InvariantCulture);
+                pos += qnWritten;
+                break;
+            default:
+                p.Coefficient.TryFormat(scratch[pos..], out int coeffWritten, default, CultureInfo.InvariantCulture);
+                pos += coeffWritten;
+                scratch[pos++] = 'E';
+                p.Exponent.TryFormat(scratch[pos..], out int expWritten, default, CultureInfo.InvariantCulture);
+                pos += expWritten;
+                break;
+        }
+        if (!scratch[..pos].TryCopyTo(destination)) return RepresentationFailure<int>();
+        return RepresentationResult(pos, 0, context);
     }
 }
 

@@ -147,3 +147,54 @@ method TryBoundedAdd(value: int, delta: int, minimum: int, maximum: int)
     error, result := None, exact;
   }
 }
+
+// Mathematical specifications for absolute value, div-rem, and clamping; not a C# refinement proof.
+method TryAbs32(a: int) returns (error: ArithmeticError, value: int)
+  requires MIN32 <= a <= MAX32
+  ensures a == MIN32 ==> error == Overflow && value == 0
+  ensures a != MIN32 ==> error == None && value >= 0 && (value == a || value == -a) && MIN32 <= value <= MAX32
+{
+  if a == MIN32 {
+    error, value := Overflow, 0;
+  } else if a < 0 {
+    error, value := None, -a;
+  } else {
+    error, value := None, a;
+  }
+}
+
+method TryDivRem32(a: int, b: int) returns (error: ArithmeticError, quotient: int, remainder: int)
+  requires MIN32 <= a <= MAX32 && MIN32 <= b <= MAX32
+  ensures b == 0 ==> error == DivideByZero && quotient == 0 && remainder == 0
+  ensures b != 0 && a == MIN32 && b == -1 ==> error == Overflow && quotient == 0 && remainder == 0
+  ensures error == None <==> b != 0 && !(a == MIN32 && b == -1)
+  ensures error == None ==> quotient == TruncateDivide(a, b) && quotient * b + remainder == a
+{
+  if b == 0 {
+    error, quotient, remainder := DivideByZero, 0, 0;
+  } else if a == MIN32 && b == -1 {
+    error, quotient, remainder := Overflow, 0, 0;
+  } else {
+    quotient := TruncateDivide(a, b);
+    remainder := a - quotient * b;
+    error := None;
+  }
+}
+
+method TryClamp(input: int, minimum: int, maximum: int) returns (error: ArithmeticError, value: int)
+  ensures minimum > maximum ==> error == OutOfRange && value == 0
+  ensures minimum <= maximum ==> error == None && minimum <= value <= maximum
+  ensures minimum <= maximum && input < minimum ==> value == minimum
+  ensures minimum <= maximum && input > maximum ==> value == maximum
+  ensures minimum <= input <= maximum ==> value == input
+{
+  if minimum > maximum {
+    error, value := OutOfRange, 0;
+  } else if input < minimum {
+    error, value := None, minimum;
+  } else if input > maximum {
+    error, value := None, maximum;
+  } else {
+    error, value := None, input;
+  }
+}

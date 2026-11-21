@@ -43,15 +43,15 @@ public sealed class StrictNumericAnalyzerTests
     {
         // IDEs and editorconfig consume these descriptors before a diagnostic fires.
         var descriptors = new StrictNumericAnalyzer().SupportedDiagnostics;
-        Assert.Equal(8, descriptors.Length);
-        Assert.Equal(8, descriptors.Select(rule => rule.Id).Distinct().Count());
+        Assert.Equal(9, descriptors.Length);
+        Assert.Equal(9, descriptors.Select(rule => rule.Id).Distinct().Count());
         foreach (var rule in descriptors)
         {
             Assert.Equal("SharpSafeNumerics.Safety", rule.Category);
-            Assert.True(rule.IsEnabledByDefault);
+            Assert.Equal(rule.Id != "SSN1009", rule.IsEnabledByDefault);
             Assert.False(string.IsNullOrWhiteSpace(rule.Title.ToString(CultureInfo.InvariantCulture)));
             Assert.False(string.IsNullOrWhiteSpace(rule.MessageFormat.ToString(CultureInfo.InvariantCulture)));
-            Assert.Equal(rule.Id is "SSN1003" or "SSN1007" ? DiagnosticSeverity.Warning : DiagnosticSeverity.Error,
+            Assert.Equal(rule.Id is "SSN1003" or "SSN1007" or "SSN1009" ? DiagnosticSeverity.Warning : DiagnosticSeverity.Error,
                 rule.DefaultSeverity);
         }
     }

@@ -7,6 +7,7 @@
     <Project Path="src/SharpSafeNumerics.Unions/SharpSafeNumerics.Unions.csproj" />
     <Project Path="src/SharpSafeNumerics.Generator/SharpSafeNumerics.Generator.csproj" />
     <Project Path="src/SharpSafeNumerics.Analyzers/SharpSafeNumerics.Analyzers.csproj" />
+    <Project Path="src/SharpSafeNumerics.CodeFixes/SharpSafeNumerics.CodeFixes.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/SharpSafeNumerics.NumericSoak/SharpSafeNumerics.NumericSoak.csproj" />

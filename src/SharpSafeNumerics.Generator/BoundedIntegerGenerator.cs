@@ -56,10 +56,11 @@ public sealed partial class BoundedIntegerGenerator : IIncrementalGenerator
     // These names are reserved across all options, so changing a policy cannot introduce a new collision.
     private static readonly string[] ReservedNames =
     [
-        "__ssnValue", "__ssnValid", "__ssnAdmitArithmetic",
+        "__ssnValue", "__ssnValid", "__ssnAdmitArithmetic", "__ssnWrapInDomain", "__ssnJsonConverter",
         "Minimum", "Maximum", "IsValid", "Value", "TryGetValue", "TryCreate", "TryCreateFrom", "TryConvertTo",
         "get_Minimum", "get_Maximum", "get_IsValid", "get_Value",
-        "TryAdd", "TrySubtract", "Add", "Subtract", "TryParse", "TryFormat", "TryRead", "TryWrite",
+        "TryAdd", "TrySubtract", "TryMultiply", "TryDivide", "TryNegate", "Add", "Subtract", "Min", "Max",
+        "TryParse", "TryFormat", "TryRead", "TryWrite",
         "OverflowPolicy", "DefaultPolicy", "TextPolicy", "SerializationWidth", "SerializationEndianness", "Unit",
         "ToString", "Equals", "GetHashCode", "CompareTo", "op_Explicit", "op_CheckedExplicit", "op_Implicit",
         "op_Equality", "op_Inequality", "op_LessThan", "op_GreaterThan", "op_LessThanOrEqual", "op_GreaterThanOrEqual"
@@ -153,6 +154,9 @@ public sealed partial class BoundedIntegerGenerator : IIncrementalGenerator
 
         if (!TryGetOptions(attribute, out var options, out var invalidOption))
             return Error(InvalidOption, invalidOption, symbol.Name);
+
+        if (options.WrapWithinDomain && options.OverflowPolicy != nameof(OverflowOption.Wrap))
+            return Error(InvalidOption, "WrapWithinDomain", symbol.Name);
 
         if (options.DefaultPolicy == nameof(DefaultOption.ZeroValid) && (min.Sign > 0 || max.Sign < 0))
             return Error(InvalidZeroDefault, symbol.Name);
@@ -325,6 +329,12 @@ public sealed partial class BoundedIntegerGenerator : IIncrementalGenerator
                 case "SerializationWidth" when argument.Value.Value is int width:
                     options.SerializationWidth = width;
                     break;
+                case "WrapWithinDomain" when argument.Value.Value is bool wrapInDomain:
+                    options.WrapWithinDomain = wrapInDomain;
+                    break;
+                case "GenerateJsonConverter" when argument.Value.Value is bool generateJson:
+                    options.GenerateJsonConverter = generateJson;
+                    break;
                 case "Unit" when argument.Value.IsNull:
                     break;
                 case "Unit" when argument.Value.Value is string unit &&
@@ -352,6 +362,8 @@ public sealed partial class BoundedIntegerGenerator : IIncrementalGenerator
         public string TextPolicy { get; set; } = nameof(TextOption.InvariantDecimal);
         public string Endianness { get; set; } = nameof(EndianOption.LittleEndian);
         public int SerializationWidth { get; set; }
+        public bool WrapWithinDomain { get; set; }
+        public bool GenerateJsonConverter { get; set; }
         public string? Unit { get; set; }
 
         public bool Equals(Options? other) =>
@@ -361,6 +373,8 @@ public sealed partial class BoundedIntegerGenerator : IIncrementalGenerator
             TextPolicy == other.TextPolicy &&
             Endianness == other.Endianness &&
             SerializationWidth == other.SerializationWidth &&
+            WrapWithinDomain == other.WrapWithinDomain &&
+            GenerateJsonConverter == other.GenerateJsonConverter &&
             Unit == other.Unit;
 
         public override bool Equals(object? obj) => obj is Options other && Equals(other);
@@ -374,6 +388,8 @@ public sealed partial class BoundedIntegerGenerator : IIncrementalGenerator
                 hash = (hash * 397) ^ TextPolicy.GetHashCode();
                 hash = (hash * 397) ^ Endianness.GetHashCode();
                 hash = (hash * 397) ^ SerializationWidth;
+                hash = (hash * 397) ^ (WrapWithinDomain ? 1 : 0);
+                hash = (hash * 397) ^ (GenerateJsonConverter ? 1 : 0);
                 return (hash * 397) ^ (Unit?.GetHashCode() ?? 0);
             }
         }

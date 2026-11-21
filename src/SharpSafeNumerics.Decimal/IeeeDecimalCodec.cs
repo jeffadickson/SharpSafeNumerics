@@ -21,6 +21,45 @@ internal readonly record struct DecimalParts(
     BigInteger Payload = default);
 
 /// <summary>
+/// Allocation-free decoded IEEE decimal representation backed by <see cref="UInt128"/>.
+/// Covers all three IEEE 754 decimal interchange formats (Decimal32, Decimal64, Decimal128).
+/// </summary>
+internal readonly record struct FastParts(
+    bool Negative,
+    UInt128 Coefficient,
+    int Exponent,
+    DecimalKind Kind = DecimalKind.Finite,
+    UInt128 Payload = default);
+
+/// <summary>Zero-allocation base-10 helpers over <see cref="UInt128"/>.</summary>
+internal static class DecimalUInt128Math
+{
+    /// <summary>Exact powers of ten from 10^0 through 10^38.</summary>
+    internal static readonly UInt128[] Pow10 = BuildPow10();
+
+    private static UInt128[] BuildPow10()
+    {
+        var table = new UInt128[39];
+        table[0] = 1;
+        for (int i = 1; i < table.Length; i++) table[i] = table[i - 1] * 10;
+        return table;
+    }
+
+    /// <summary>Counts decimal digits of a nonnegative UInt128 value (0 returns 1) without allocation.</summary>
+    internal static int Digits(UInt128 value)
+    {
+        int lo = 1, hi = 38;
+        while (lo <= hi)
+        {
+            int mid = (lo + hi) >> 1;
+            if (value < Pow10[mid]) hi = mid - 1;
+            else lo = mid + 1;
+        }
+        return lo;
+    }
+}
+
+/// <summary>
 /// Encodes and decodes .NET decimal carriers through their unsigned
 /// binary-integer-decimal (BID) interchange representations.
 /// </summary>
@@ -46,82 +85,68 @@ internal static class IeeeDecimalCodec<T> where T : struct, IFloatingPointIeee75
     private static int PayloadBits => typeof(T) == typeof(Decimal32) ? 20 : typeof(T) == typeof(Decimal64) ? 50 : 110;
     private static int ExponentBits => typeof(T) == typeof(Decimal32) ? 8 : typeof(T) == typeof(Decimal64) ? 10 : 14;
 
-    /// <summary>Maps a raw NaN payload to its canonical decimal diagnostic.</summary>
-    private static BigInteger CanonicalPayload(BigInteger bits)
+    /// <summary>Allocation-free BID decode into <see cref="FastParts"/> for Decimal32, Decimal64, and Decimal128.</summary>
+    internal static FastParts DecodeFast(T value)
     {
-        var payload = bits & ((BigInteger.One << PayloadBits) - 1);
-        return payload < BigInteger.Pow(10, Precision - 1) ? payload : 0;
-    }
-
-    /// <summary>Decodes sign, coefficient, quantum exponent, and special-value metadata.</summary>
-    internal static DecimalParts Decode(T value)
-    {
-        // Normalize each BCL carrier to BigInteger so all formats share one
-        // audited layout calculation without truncating Decimal128.
-        BigInteger bits = typeof(T) == typeof(Decimal32)
+        UInt128 bits = typeof(T) == typeof(Decimal32)
             ? Decimal32.EncodeBinary(Unsafe.As<T, Decimal32>(ref value))
             : typeof(T) == typeof(Decimal64)
                 ? Decimal64.EncodeBinary(Unsafe.As<T, Decimal64>(ref value))
-                : (BigInteger)Decimal128.EncodeBinary(Unsafe.As<T, Decimal128>(ref value));
+                : Decimal128.EncodeBinary(Unsafe.As<T, Decimal128>(ref value));
         int width = Width;
         int coefficientBits = width - ExponentBits - 1;
-        bool negative = !((bits >> (width - 1)) & 1).IsZero;
+        bool negative = ((bits >> (width - 1)) & 1) != 0;
 
-        // Combination values 30 and 31 reserve infinity and NaN. For NaN,
-        // the following bit distinguishes quiet from signaling representations.
         int combination = (int)((bits >> (width - 6)) & 31);
         if (combination >= 30)
         {
             var kind = combination == 30
                 ? DecimalKind.Infinity
-                : ((bits >> (width - 7)) & 1).IsZero ? DecimalKind.QuietNaN : DecimalKind.SignalingNaN;
-            return new(negative, 0, 0, kind, CanonicalPayload(bits));
+                : ((bits >> (width - 7)) & 1) == 0 ? DecimalKind.QuietNaN : DecimalKind.SignalingNaN;
+            UInt128 payloadMask = (UInt128.One << PayloadBits) - 1;
+            UInt128 payload = bits & payloadMask;
+            if (payload >= DecimalUInt128Math.Pow10[Precision - 1]) payload = 0;
+            return new(negative, 0, 0, kind, payload);
         }
 
-        // Steering bits select the large-coefficient layout. Restore its
-        // implicit high coefficient bit after extracting the stored suffix.
         bool steering = ((bits >> (width - 3)) & 3) == 3;
-        BigInteger coefficient = steering
-            ? (bits & ((BigInteger.One << (coefficientBits - 2)) - 1)) + (BigInteger.One << coefficientBits)
-            : bits & ((BigInteger.One << coefficientBits) - 1);
-        int exponent = (int)((bits >> (steering ? coefficientBits - 2 : coefficientBits)) & ((1 << ExponentBits) - 1)) + MinExponent;
+        UInt128 coefficient = steering
+            ? (bits & ((UInt128.One << (coefficientBits - 2)) - 1)) + (UInt128.One << coefficientBits)
+            : bits & ((UInt128.One << coefficientBits) - 1);
+        int exponent = (int)((bits >> (steering ? coefficientBits - 2 : coefficientBits)) & ((1u << ExponentBits) - 1)) + MinExponent;
 
-        // Noncanonical finite coefficients decode as zero while retaining sign
-        // and quantum exponent.
-        if (coefficient >= BigInteger.Pow(10, Precision))
+        if (coefficient >= DecimalUInt128Math.Pow10[Precision])
             coefficient = 0;
         return new(negative, coefficient, exponent);
     }
 
-    /// <summary>Encodes decoded parts into the exact BID carrier representation.</summary>
-    internal static T Encode(DecimalParts value)
+    /// <summary>Allocation-free BID encode from <see cref="FastParts"/> for Decimal32, Decimal64, and Decimal128.</summary>
+    internal static T EncodeFast(FastParts value)
     {
         int width = Width;
         int coefficientBits = width - ExponentBits - 1;
-        BigInteger bits = value.Negative ? BigInteger.One << (width - 1) : 0;
+        UInt128 bits = value.Negative ? UInt128.One << (width - 1) : 0;
 
         if (value.Kind != DecimalKind.Finite)
         {
-            bits |= (BigInteger)(value.Kind == DecimalKind.Infinity ? 30 : 31) << (width - 6);
+            bits |= (UInt128)(value.Kind == DecimalKind.Infinity ? 30u : 31u) << (width - 6);
             if (value.Kind == DecimalKind.SignalingNaN)
-                bits |= BigInteger.One << (width - 7);
-            if (value.Kind != DecimalKind.Infinity)
-                bits |= value.Payload >= 0 && value.Payload < BigInteger.Pow(10, Precision - 1) ? value.Payload : 0;
+                bits |= UInt128.One << (width - 7);
+            if (value.Kind != DecimalKind.Infinity && value.Payload < DecimalUInt128Math.Pow10[Precision - 1])
+                bits |= value.Payload;
         }
         else
         {
-            int biasedExponent = value.Exponent - MinExponent;
-            if (value.Coefficient < (BigInteger.One << coefficientBits))
+            uint biasedExponent = (uint)(value.Exponent - MinExponent);
+            if (value.Coefficient < (UInt128.One << coefficientBits))
             {
-                bits |= ((BigInteger)biasedExponent << coefficientBits) | value.Coefficient;
+                bits |= ((UInt128)biasedExponent << coefficientBits) | value.Coefficient;
             }
             else
             {
-                // Large coefficients use the steering form and omit their
-                // implicit high coefficient bit from the stored suffix.
-                bits |= (BigInteger)3 << (width - 3) |
-                    ((BigInteger)biasedExponent << (coefficientBits - 2)) |
-                    (value.Coefficient & ((BigInteger.One << (coefficientBits - 2)) - 1));
+                bits |= ((UInt128)3u << (width - 3)) |
+                    ((UInt128)biasedExponent << (coefficientBits - 2)) |
+                    (value.Coefficient & ((UInt128.One << (coefficientBits - 2)) - 1));
             }
         }
 
@@ -135,7 +160,25 @@ internal static class IeeeDecimalCodec<T> where T : struct, IFloatingPointIeee75
             var result = Decimal64.DecodeBinary((ulong)bits);
             return Unsafe.As<Decimal64, T>(ref result);
         }
-        var decimal128 = Decimal128.DecodeBinary((UInt128)bits);
+        var decimal128 = Decimal128.DecodeBinary(bits);
         return Unsafe.As<Decimal128, T>(ref decimal128);
+    }
+
+    /// <summary>Decodes sign, coefficient, quantum exponent, and special-value metadata.</summary>
+    internal static DecimalParts Decode(T value)
+    {
+        var fast = DecodeFast(value);
+        return new(fast.Negative, fast.Coefficient, fast.Exponent, fast.Kind, fast.Payload);
+    }
+
+    /// <summary>Encodes decoded parts into the exact BID carrier representation.</summary>
+    internal static T Encode(DecimalParts value)
+    {
+        UInt128 coeff = value.Kind == DecimalKind.Finite ? (UInt128)value.Coefficient : 0;
+        UInt128 payload = value.Kind is DecimalKind.QuietNaN or DecimalKind.SignalingNaN &&
+            value.Payload >= 0 && value.Payload < DecimalUInt128Math.Pow10[Precision - 1]
+            ? (UInt128)value.Payload
+            : 0;
+        return EncodeFast(new(value.Negative, coeff, value.Exponent, value.Kind, payload));
     }
 }

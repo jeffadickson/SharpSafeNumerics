@@ -19,6 +19,7 @@ internal sealed class NumericSymbols
     private const string GeneratorName = "SharpSafeNumerics.Generator";
     private readonly CSharpCompilation compilation;
     private readonly INamedTypeSymbol? bounded;
+    private readonly INamedTypeSymbol? boundedFixed;
     private readonly INamedTypeSymbol? boundedGeneric;
     private readonly INamedTypeSymbol? arithmeticError;
     private readonly INamedTypeSymbol? batchError;
@@ -60,6 +61,7 @@ internal sealed class NumericSymbols
         ieeeDecimalResult = decimals?.GetTypeByMetadataName("SharpSafeNumerics.IeeeDecimalResult`1");
         ieeeDecimal = decimals?.GetTypeByMetadataName("SharpSafeNumerics.IeeeDecimal`1");
         bounded = core?.GetTypeByMetadataName("SharpSafeNumerics.BoundedIntegerAttribute");
+        boundedFixed = core?.GetTypeByMetadataName("SharpSafeNumerics.BoundedFixedAttribute");
         policy = core?.GetTypeByMetadataName("SharpSafeNumerics.ArithmeticPolicy");
         defaultPolicy = core?.GetTypeByMetadataName("SharpSafeNumerics.DefaultValuePolicy");
         int128 = compilation.GetTypeByMetadataName("System.Int128");
@@ -120,11 +122,29 @@ internal sealed class NumericSymbols
             // SafeDecimal negation does not execute its allocating exactness checks.
             Matches(safeDecimal, method.ContainingType) &&
             method.Name is "TryAdd" or "TrySubtract" or "TryMultiply" or "TryDivide" or "TryConvert" ||
-            // IEEE operations generally decode BigInteger representations or refine intervals.
-            // Copy, sign-bit operations (Negate, Abs, CopySign), IsSignMinus and Radix
-            // operate directly on carrier bits without boxing or BigInteger allocations.
+            // IEEE representation, formatting, predicate, classification, extremum and *Bits
+            // interchange/payload operations execute in UInt128 without heap allocations across
+            // all three decimal carriers. Arithmetic, parsing, BigInteger interchange, conversions,
+            // reductions and transcendental functions may still allocate.
             Matches(ieeeDecimal, method.ContainingType.OriginalDefinition) &&
-            method.Name is not ("Copy" or "Negate" or "Abs" or "CopySign" or "IsSignMinus" or "Radix"));
+            method.Name is not (
+                "Copy" or "Negate" or "Abs" or "CopySign" or "IsSignMinus" or "Radix" or
+                "Format" or "IsCanonical" or "IsSignaling" or "Class" or
+                "CompareQuiet" or "CompareSignaling" or "TotalOrder" or "TotalOrderMag" or
+                "SameQuantum" or "Quantum" or "NextUp" or "NextDown" or
+                "RoundToIntegral" or "RoundToIntegralExact" or
+                "EncodeBinaryBits" or "EncodeDecimalBits" or "DecodeBinaryBits" or "DecodeDecimalBits" or
+                "GetPayloadBits" or "CreateNaNBits" or "SetPayload" or "SetPayloadSignaling" or
+                "IsFinite" or "IsInfinite" or "IsNaN" or "IsZero" or "IsNormal" or "IsSubnormal" or
+                "LogB" or "GetQuantum" or
+                "QuietEqual" or "SignalingEqual" or "QuietNotEqual" or "SignalingNotEqual" or
+                "QuietGreater" or "SignalingGreater" or "QuietGreaterEqual" or "SignalingGreaterEqual" or
+                "QuietLess" or "SignalingLess" or "QuietLessEqual" or "SignalingLessEqual" or
+                "QuietUnordered" or "QuietNotGreater" or "SignalingNotGreater" or
+                "QuietLessUnordered" or "SignalingLessUnordered" or "QuietNotLess" or "SignalingNotLess" or
+                "QuietGreaterUnordered" or "SignalingGreaterUnordered" or "QuietOrdered" or
+                "Minimum" or "Maximum" or "MinimumNumber" or "MaximumNumber" or
+                "MinimumMagnitude" or "MaximumMagnitude" or "MinimumMagnitudeNumber" or "MaximumMagnitudeNumber"));
 
     internal bool IsThrowConstant(IOperation operation)
     {
@@ -141,9 +161,15 @@ internal sealed class NumericSymbols
         return operation.ConstantValue.HasValue && Equals(throwValue, operation.ConstantValue.Value);
     }
 
-    internal bool IsRawNumericConversion(IMethodSymbol method)
+    internal bool IsRawNumericConversion(IMethodSymbol method) =>
+        IsNumberBaseFactoryMethod(method, static name => name is "CreateSaturating" or "CreateTruncating");
+
+    internal bool IsCheckedNumericConversion(IMethodSymbol method) =>
+        IsNumberBaseFactoryMethod(method, static name => name == "CreateChecked");
+
+    private bool IsNumberBaseFactoryMethod(IMethodSymbol method, Func<string, bool> namePredicate)
     {
-        if (numberBase is null || !method.IsStatic || method.Name is not ("CreateSaturating" or "CreateTruncating"))
+        if (numberBase is null || !method.IsStatic || !namePredicate(method.Name))
             return false;
         if (Matches(numberBase, method.ContainingType.OriginalDefinition))
             return true;
@@ -168,7 +194,8 @@ internal sealed class NumericSymbols
     }
 
     internal bool IsBounded(ITypeSymbol? type) =>
-        type is { TypeKind: TypeKind.Struct } && Attribute(type, bounded) is not null;
+        type is { TypeKind: TypeKind.Struct } &&
+        (Attribute(type, bounded) is not null || Attribute(type, boundedFixed) is not null);
 
     internal bool IsBoundedGeneratedMember(ISymbol member) => IsBounded(member.ContainingType) &&
         Attribute(member, generatedCode) is { ConstructorArguments.Length: 2 } marker &&
@@ -268,7 +295,10 @@ internal sealed class NumericSymbols
 
     private bool HasEnumOption(ITypeSymbol? type, string option, INamedTypeSymbol? optionType, object? expected)
     {
-        if (expected is null || type is null || Attribute(type, bounded) is not { } declaration)
+        if (expected is null || type is null)
+            return false;
+        var declaration = Attribute(type, bounded) ?? Attribute(type, boundedFixed);
+        if (declaration is null)
             return false;
         return declaration.NamedArguments.Any(argument => argument.Key == option &&
             Matches(optionType, argument.Value.Type) && Equals(expected, argument.Value.Value));

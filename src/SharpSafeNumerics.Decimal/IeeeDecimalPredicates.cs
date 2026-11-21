@@ -91,31 +91,31 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
     private static IeeeDecimalResult<bool> Classification(T value, int predicate, IeeeDecimalContext context)
     {
         if (!Valid(context)) return IeeeDecimalResult<bool>.Fail(ArithmeticError.OutOfRange);
-        var p = IeeeDecimalCodec<T>.Decode(value);
+        var p = IeeeDecimalCodec<T>.DecodeFast(value);
         bool finite = p.Kind == DecimalKind.Finite;
-        bool zero = finite && p.Coefficient.IsZero;
-        bool subnormal = finite && !zero && Digits(p.Coefficient) - 1 + p.Exponent < IeeeDecimalCodec<T>.MinExponent + IeeeDecimalCodec<T>.Precision - 1;
-        bool result = predicate switch { 0 => finite, 1 => p.Kind == DecimalKind.Infinity, 2 => NaN(p), 3 => zero, 4 => finite && !zero && !subnormal, 5 => subnormal, _ => false };
+        bool zero = finite && p.Coefficient == 0;
+        bool subnormal = finite && !zero && DecimalUInt128Math.Digits(p.Coefficient) - 1 + p.Exponent < IeeeDecimalCodec<T>.MinExponent + IeeeDecimalCodec<T>.Precision - 1;
+        bool result = predicate switch { 0 => finite, 1 => p.Kind == DecimalKind.Infinity, 2 => NaNFast(p), 3 => zero, 4 => finite && !zero && !subnormal, 5 => subnormal, _ => false };
         return RepresentationResult(result, 0, context);
     }
     /// <summary>Returns the integral base-ten exponent; zero returns negative infinity with DivisionByZero.</summary>
     public static IeeeDecimalResult<T> LogB(T value, IeeeDecimalContext context = default)
     {
         if (!Valid(context)) return IeeeDecimalResult<T>.Fail(ArithmeticError.OutOfRange);
-        var p = IeeeDecimalCodec<T>.Decode(value);
-        if (NaN(p)) return Propagate(context, p);
-        if (p.Kind == DecimalKind.Infinity) return Special(p with { Negative = false }, context);
-        if (p.Coefficient.IsZero) return Special(new(true, 0, 0, DecimalKind.Infinity), context, IeeeDecimalFlags.DivisionByZero);
-        int exponent = Digits(p.Coefficient) - 1 + p.Exponent;
-        return Round(BigInteger.Abs(exponent), 1, 0, exponent < 0, 0, context);
+        var p = IeeeDecimalCodec<T>.DecodeFast(value);
+        if (NaNFast(p)) return PropagateFast(context, p);
+        if (p.Kind == DecimalKind.Infinity) return SpecialFast(p with { Negative = false }, context);
+        if (p.Coefficient == 0) return SpecialFast(new(true, 0, 0, DecimalKind.Infinity), context, IeeeDecimalFlags.DivisionByZero);
+        int exponent = DecimalUInt128Math.Digits(p.Coefficient) - 1 + p.Exponent;
+        return SpecialFast(new(exponent < 0, (UInt128)Math.Abs(exponent), 0), context);
     }
     /// <summary>Returns ten raised to the operand's quantum exponent; infinity maps to positive infinity.</summary>
     public static IeeeDecimalResult<T> GetQuantum(T value, IeeeDecimalContext context = default)
     {
         if (!Valid(context)) return IeeeDecimalResult<T>.Fail(ArithmeticError.OutOfRange);
-        var p = IeeeDecimalCodec<T>.Decode(value);
-        if (NaN(p)) return Propagate(context, p);
-        return p.Kind == DecimalKind.Infinity ? Special(p with { Negative = false }, context) : Special(new(false, 1, p.Exponent), context);
+        var p = IeeeDecimalCodec<T>.DecodeFast(value);
+        if (NaNFast(p)) return PropagateFast(context, p);
+        return p.Kind == DecimalKind.Infinity ? SpecialFast(p with { Negative = false }, context) : SpecialFast(new(false, 1, p.Exponent), context);
     }
 }
 

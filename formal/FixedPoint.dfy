@@ -28,6 +28,9 @@ module FixedPoint {
     v := if n < 0 then -m else m;
     if up { assert m*d-a == d-remainder; }
     else { assert a-m*d == remainder; }
+    if n < 0 { assert v*d-n == -(m*d-a); }
+    else { assert v*d-n == m*d-a; }
+    assert Abs(v*d-n) == Abs(m*d-a);
   }
 
   // Exact mode rejects discarded fractions; successful raw outputs fit Int64.
@@ -81,6 +84,26 @@ module FixedPoint {
     e,v := Divide(Scale,2*Scale,true,false);
     expect e == Ok && v == Scale/2;
     print "FixedPoint model: 10 executable checks passed\n";
+  }
+}
+
+module FixedSqrt {
+  // Proves that for integer square roots of scaled values, an exact half-way tie
+  // sqrt(n) = r + 1/2 is impossible, and sqrt(n) > r + 1/2 iff n - r*r > r.
+  lemma SqrtMidpointImpossibleAndCriterion(n: int, r: int)
+    requires n >= 0 && r >= 0
+    requires r * r <= n < (r + 1) * (r + 1)
+    ensures 4 * n != (2 * r + 1) * (2 * r + 1)
+    ensures (4 * n > (2 * r + 1) * (2 * r + 1)) <==> (n - r * r > r)
+  {
+    var sq := r * r;
+    assert (2 * r + 1) * (2 * r + 1) == 4 * sq + 4 * r + 1;
+    var k := n - sq;
+    assert 4 * n - (2 * r + 1) * (2 * r + 1) == 4 * (k - r) - 1;
+    var half := 2 * sq + 2 * r;
+    assert (2 * r + 1) * (2 * r + 1) == 2 * half + 1;
+    assert (4 * n) % 2 == 0;
+    assert (2 * half + 1) % 2 == 1;
   }
 }
 

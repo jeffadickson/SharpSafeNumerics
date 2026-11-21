@@ -115,6 +115,129 @@ public sealed class IeeeRepresentationTests
         GC.KeepAlive(acc);
         Assert.Equal(0, allocated);
     }
+
+    [Fact]
+    public void BitsInterchangeAndPayloadApisMatchBigIntegerAndValidateRanges()
+    {
+        CheckBits<Decimal32>();
+        CheckBits<Decimal64>();
+        CheckBits<Decimal128>();
+
+        Assert.False(IeeeDecimal<Decimal32>.DecodeBinaryBits((UInt128)1 << 32).IsSuccess);
+        Assert.False(IeeeDecimal<Decimal32>.DecodeDecimalBits((UInt128)1 << 32).IsSuccess);
+        Assert.False(IeeeDecimal<Decimal64>.DecodeBinaryBits((UInt128)1 << 64).IsSuccess);
+        Assert.False(IeeeDecimal<Decimal64>.DecodeDecimalBits((UInt128)1 << 64).IsSuccess);
+        Assert.False(IeeeDecimal<Decimal32>.CreateNaNBits(1_000_000).IsSuccess);
+        Assert.True(IeeeDecimal<Decimal32>.CreateNaNBits(999_999).IsSuccess);
+        Assert.Equal((Int128)(-1), IeeeDecimal<Decimal64>.GetPayloadBits(Decimal64.One).Value);
+    }
+
+    private static void CheckBits<T>() where T : struct, IFloatingPointIeee754<T>
+    {
+        var sample = T.Parse("-123.450", null);
+        var snan = IeeeDecimal<T>.CreateNaNBits(42, signaling: true).Value;
+        Assert.True(IeeeDecimal<T>.IsSignaling(snan).Value);
+        Assert.Equal((Int128)42, IeeeDecimal<T>.GetPayloadBits(snan).Value);
+        Assert.Equal(new BigInteger(42), IeeeDecimal<T>.GetPayload(snan).Value);
+
+        foreach (var v in new[] { sample, snan, T.NegativeZero, T.PositiveInfinity })
+        {
+            var bidBits = IeeeDecimal<T>.EncodeBinaryBits(v).Value;
+            var dpdBits = IeeeDecimal<T>.EncodeDecimalBits(v).Value;
+            Assert.Equal((BigInteger)bidBits, IeeeDecimal<T>.EncodeBinary(v).Value);
+            Assert.Equal((BigInteger)dpdBits, IeeeDecimal<T>.EncodeDecimal(v).Value);
+            Assert.Equal(bidBits, IeeeDecimal<T>.EncodeBinaryBits(IeeeDecimal<T>.DecodeBinaryBits(bidBits).Value).Value);
+            Assert.Equal(dpdBits, IeeeDecimal<T>.EncodeDecimalBits(IeeeDecimal<T>.DecodeDecimalBits(dpdBits).Value).Value);
+        }
+    }
+
+    [Fact]
+    public void WarmRepresentationPredicatesExtremumAndFastArithmeticAllocateZeroBytes()
+    {
+        CheckZeroAllocRepresentation(Decimal32.Parse("-12.50", null), Decimal32.Parse("3.25", null));
+        CheckZeroAllocRepresentation(Decimal64.Parse("-12.50", null), Decimal64.Parse("3.25", null));
+        CheckZeroAllocRepresentation(Decimal128.Parse("-12.50", null), Decimal128.Parse("3.25", null));
+
+        CheckZeroAllocArithmetic(Decimal32.Parse("123.45", null), Decimal32.Parse("-0.75", null), Decimal32.Parse("1.5", null));
+        CheckZeroAllocArithmetic(Decimal64.Parse("1234567890.125", null), Decimal64.Parse("-0.375", null), Decimal64.Parse("42.5", null));
+    }
+
+    private static void CheckZeroAllocRepresentation<T>(T a, T b) where T : struct, IFloatingPointIeee754<T>
+    {
+        Span<char> buf = stackalloc char[64];
+        long acc = 0;
+        for (int i = 0; i < 500; i++) acc ^= RunRepresentationStep(a, b, buf);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 2000; i++) acc ^= RunRepresentationStep(a, b, buf);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        GC.KeepAlive(acc);
+        Assert.Equal(0, allocated);
+    }
+
+    private static long RunRepresentationStep<T>(T a, T b, Span<char> buf) where T : struct, IFloatingPointIeee754<T>
+    {
+        long acc = 0;
+        acc ^= IeeeDecimal<T>.Format(a, buf).Value;
+        acc ^= IeeeDecimal<T>.IsCanonical(a).Value ? 1 : 0;
+        acc ^= IeeeDecimal<T>.IsSignaling(a).Value ? 2 : 0;
+        acc ^= IeeeDecimal<T>.Class(a).Value;
+        acc ^= IeeeDecimal<T>.CompareQuiet(a, b).Value;
+        acc ^= IeeeDecimal<T>.CompareSignaling(a, b).Value;
+        acc ^= IeeeDecimal<T>.TotalOrder(a, b).Value ? 4 : 0;
+        acc ^= IeeeDecimal<T>.TotalOrderMag(a, b).Value ? 8 : 0;
+        acc ^= IeeeDecimal<T>.SameQuantum(a, b).Value ? 16 : 0;
+        acc ^= IeeeDecimal<T>.Quantum(a).Value;
+        acc ^= IeeeDecimal<T>.NextUp(a).IsSuccess ? 32 : 0;
+        acc ^= IeeeDecimal<T>.NextDown(a).IsSuccess ? 64 : 0;
+        acc ^= IeeeDecimal<T>.RoundToIntegral(a).IsSuccess ? 128 : 0;
+        acc ^= IeeeDecimal<T>.RoundToIntegralExact(a).IsSuccess ? 256 : 0;
+        var bits = IeeeDecimal<T>.EncodeBinaryBits(a).Value;
+        acc ^= (long)(ulong)bits;
+        acc ^= IeeeDecimal<T>.DecodeBinaryBits(bits).IsSuccess ? 512 : 0;
+        var dpd = IeeeDecimal<T>.EncodeDecimalBits(a).Value;
+        acc ^= IeeeDecimal<T>.DecodeDecimalBits(dpd).IsSuccess ? 1024 : 0;
+        var nan = IeeeDecimal<T>.CreateNaNBits(7, signaling: false).Value;
+        acc ^= (long)IeeeDecimal<T>.GetPayloadBits(nan).Value;
+        acc ^= IeeeDecimal<T>.SetPayload(7).IsSuccess ? 2048 : 0;
+        acc ^= IeeeDecimal<T>.SetPayload(b).IsSuccess ? 4096 : 0;
+        acc ^= IeeeDecimal<T>.IsFinite(a).Value ? 1 : 0;
+        acc ^= IeeeDecimal<T>.IsNormal(a).Value ? 2 : 0;
+        acc ^= IeeeDecimal<T>.LogB(a).IsSuccess ? 4 : 0;
+        acc ^= IeeeDecimal<T>.GetQuantum(a).IsSuccess ? 8 : 0;
+        acc ^= IeeeDecimal<T>.Minimum(a, b).IsSuccess ? 16 : 0;
+        acc ^= IeeeDecimal<T>.MaximumMagnitudeNumber(a, b).IsSuccess ? 32 : 0;
+        acc ^= IeeeDecimal<T>.QuietLessEqual(a, b).Value ? 64 : 0;
+        return acc;
+    }
+
+    private static void CheckZeroAllocArithmetic<T>(T a, T b, T z) where T : struct, IFloatingPointIeee754<T>
+    {
+        long acc = 0;
+        for (int i = 0; i < 500; i++)
+        {
+            acc ^= IeeeDecimal<T>.Add(a, b).IsSuccess ? 1 : 0;
+            acc ^= IeeeDecimal<T>.Subtract(a, b).IsSuccess ? 2 : 0;
+            acc ^= IeeeDecimal<T>.Multiply(a, b).IsSuccess ? 4 : 0;
+            acc ^= IeeeDecimal<T>.Divide(a, b).IsSuccess ? 8 : 0;
+            acc ^= IeeeDecimal<T>.FusedMultiplyAdd(a, b, z).IsSuccess ? 16 : 0;
+            acc ^= IeeeDecimal<T>.ScaleB(a, 3).IsSuccess ? 32 : 0;
+            acc ^= IeeeDecimal<T>.Convert(a).IsSuccess ? 64 : 0;
+        }
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 2000; i++)
+        {
+            acc ^= IeeeDecimal<T>.Add(a, b).IsSuccess ? 1 : 0;
+            acc ^= IeeeDecimal<T>.Subtract(a, b).IsSuccess ? 2 : 0;
+            acc ^= IeeeDecimal<T>.Multiply(a, b).IsSuccess ? 4 : 0;
+            acc ^= IeeeDecimal<T>.Divide(a, b).IsSuccess ? 8 : 0;
+            acc ^= IeeeDecimal<T>.FusedMultiplyAdd(a, b, z).IsSuccess ? 16 : 0;
+            acc ^= IeeeDecimal<T>.ScaleB(a, 3).IsSuccess ? 32 : 0;
+            acc ^= IeeeDecimal<T>.Convert(a).IsSuccess ? 64 : 0;
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        GC.KeepAlive(acc);
+        Assert.Equal(0, allocated);
+    }
 }
 
 

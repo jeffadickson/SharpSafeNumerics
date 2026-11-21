@@ -59,10 +59,15 @@ public sealed class StrictNumericAnalyzer : DiagnosticAnalyzer
         "Default construction of '{0}' produces an invalid value; use the generated TryCreate API",
         Category, DiagnosticSeverity.Error, true);
 
+    private static readonly DiagnosticDescriptor ThrowingArithmeticRule = new(
+        "SSN1009", "Checked arithmetic, division, or CreateChecked can throw in a strict numeric scope",
+        "'{0}' can throw in StrictNumeric scope; use a status-returning SafeInteger helper",
+        Category, DiagnosticSeverity.Warning, isEnabledByDefault: false);
+
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
         ImmutableArray.Create(NarrowingRule, UncheckedRule, IgnoredResultRule, ThrowPolicyRule,
-            RawPolicyConversionRule, DomainBypassRule, AllocationRule, InvalidDefaultRule);
+            RawPolicyConversionRule, DomainBypassRule, AllocationRule, InvalidDefaultRule, ThrowingArithmeticRule);
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)
@@ -145,15 +150,15 @@ public sealed class StrictNumericAnalyzer : DiagnosticAnalyzer
                 Report(context, ThrowPolicyRule, argument);
                 break;
             case IFieldReferenceOperation field when
-                field.Field.Name is "__ssnValue" or "__ssnValid" && contracts.IsBoundedGeneratedMember(field.Field) &&
+                field.Field.Name is "__ssnValue" or "__ssnRaw" or "__ssnValid" && contracts.IsBoundedGeneratedMember(field.Field) &&
                 !InsideNameOf(field):
                 Report(context, DomainBypassRule, field, field.Field.Name);
                 break;
             case IPropertyReferenceOperation property when
-                property.Property.Name == "Value" && !InsideNameOf(property) &&
+                property.Property.Name is "Value" or "RawValue" && !InsideNameOf(property) &&
                 (contracts.IsBoundedGeneratedMember(property.Property) &&
                     !contracts.IsZeroValid(property.Property.ContainingType) ||
-                 contracts.IsThrowingResultOrBoundedValue(property.Property)):
+                 property.Property.Name == "Value" && contracts.IsThrowingResultOrBoundedValue(property.Property)):
                 Report(context, DomainBypassRule, property, property.Property.Name);
                 break;
             case IObjectCreationOperation creation:
@@ -247,6 +252,8 @@ public sealed class StrictNumericAnalyzer : DiagnosticAnalyzer
             Report(context, AllocationRule, invocation, "decimal exactness checks, representation, conversion or interval refinement may allocate");
         if (contracts.IsRawNumericConversion(method))
             Report(context, RawPolicyConversionRule, invocation, method.Name);
+        if (contracts.IsCheckedNumericConversion(method))
+            Report(context, ThrowingArithmeticRule, invocation, method.Name);
         if (contracts.IsBoundedReinterpretation(method))
             Report(context, DomainBypassRule, invocation, method.Name);
         if (method.Name is "Add" or "Subtract" && contracts.IsBoundedGeneratedMember(method) &&
@@ -264,8 +271,43 @@ public sealed class StrictNumericAnalyzer : DiagnosticAnalyzer
 
     private static void AnalyzeArithmetic(OperationAnalysisContext context, NumericSymbols contracts, IOperation operation)
     {
-        // Divisions and shifts have different overflow semantics. These are the built-in operators
-        // whose unchecked form can silently wrap, including the implicit narrowing in x += y.
+        if (operation.ConstantValue.HasValue || !contracts.IsInteger(operation.Type))
+            return;
+
+        // Divisions and remainders can throw DivideByZeroException or OverflowException regardless of checked context.
+        bool isDivRem = operation switch
+        {
+            IBinaryOperation binary => binary.OperatorKind is BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder &&
+                contracts.IsBuiltinIntegerOperator(binary.OperatorMethod),
+            ICompoundAssignmentOperation assignment => assignment.OperatorKind is BinaryOperatorKind.Divide or BinaryOperatorKind.Remainder &&
+                contracts.IsBuiltinIntegerOperator(assignment.OperatorMethod),
+            _ => false
+        };
+        if (isDivRem)
+        {
+            Report(context, ThrowingArithmeticRule, operation, operation.Syntax.ToString());
+            return;
+        }
+
+        // Built-in operators whose unchecked form can silently wrap (SSN1002) and whose checked form can throw (SSN1009).
+        bool isCheckedWrapping = operation switch
+        {
+            IBinaryOperation binary => binary.IsChecked && IsWrapping(binary.OperatorKind) &&
+                contracts.IsBuiltinIntegerOperator(binary.OperatorMethod),
+            ICompoundAssignmentOperation assignment => assignment.IsChecked && IsWrapping(assignment.OperatorKind) &&
+                contracts.IsBuiltinIntegerOperator(assignment.OperatorMethod),
+            IUnaryOperation { OperatorKind: UnaryOperatorKind.Minus } unary => unary.IsChecked &&
+                contracts.IsBuiltinIntegerOperator(unary.OperatorMethod),
+            IIncrementOrDecrementOperation increment => increment.IsChecked &&
+                contracts.IsBuiltinIntegerOperator(increment.OperatorMethod),
+            _ => false
+        };
+        if (isCheckedWrapping)
+        {
+            Report(context, ThrowingArithmeticRule, operation, operation.Syntax.ToString());
+            return;
+        }
+
         bool potentiallyWrapping = operation switch
         {
             IBinaryOperation binary => !binary.IsChecked && IsWrapping(binary.OperatorKind) &&
@@ -278,8 +320,7 @@ public sealed class StrictNumericAnalyzer : DiagnosticAnalyzer
                 contracts.IsBuiltinIntegerOperator(increment.OperatorMethod),
             _ => false
         };
-        if (potentiallyWrapping && !operation.ConstantValue.HasValue && contracts.IsInteger(operation.Type) &&
-            !IsExplicitUncheckedUntilBoundary(operation.Syntax))
+        if (potentiallyWrapping && !IsExplicitUncheckedUntilBoundary(operation.Syntax))
             Report(context, UncheckedRule, operation);
     }
 

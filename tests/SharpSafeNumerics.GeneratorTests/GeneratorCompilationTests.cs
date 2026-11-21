@@ -80,6 +80,8 @@ public sealed class GeneratorCompilationTests
     [InlineData("SSNG006", "[BoundedInteger(typeof(byte), \"0\", \"1\", Endianness = (IntegerEndianness)255)] partial struct D;")]
     [InlineData("SSNG006", "[BoundedInteger(typeof(byte), \"0\", \"1\", Unit = \" \")] partial struct D;")]
     [InlineData("SSNG006", "[BoundedInteger(typeof(byte), \"0\", \"1\", Unit = \"a\\0b\")] partial struct D;")]
+    [InlineData("SSNG006", "[BoundedInteger(typeof(byte), \"0\", \"10\", WrapWithinDomain = true)] partial struct D;")]
+    [InlineData("SSNG006", "[BoundedInteger(typeof(byte), \"0\", \"10\", OverflowPolicy = ArithmeticPolicy.Saturate, WrapWithinDomain = true)] partial struct D;")]
     [InlineData("SSNG007", "[BoundedInteger(typeof(byte), \"1\", \"2\", DefaultPolicy = DefaultValuePolicy.ZeroValid)] partial struct D;")]
     [InlineData("SSNG007", "[BoundedInteger(typeof(sbyte), \"-2\", \"-1\", DefaultPolicy = DefaultValuePolicy.ZeroValid)] partial struct D;")]
     [InlineData("SSNG008", "[BoundedInteger(typeof(int), \"-129\", \"127\", SerializationWidth = 1)] partial struct D;")]
@@ -116,10 +118,11 @@ public sealed class GeneratorCompilationTests
         // Exercise the declared contract with handwritten members in a single Roslyn compilation.
         string[] reserved =
         [
-            "__ssnValue", "__ssnValid", "__ssnAdmitArithmetic",
+            "__ssnValue", "__ssnValid", "__ssnAdmitArithmetic", "__ssnWrapInDomain", "__ssnJsonConverter",
             "Minimum", "Maximum", "IsValid", "Value", "TryGetValue", "TryCreate", "TryCreateFrom", "TryConvertTo",
             "get_Minimum", "get_Maximum", "get_IsValid", "get_Value",
-            "TryAdd", "TrySubtract", "Add", "Subtract", "TryParse", "TryFormat", "TryRead", "TryWrite",
+            "TryAdd", "TrySubtract", "TryMultiply", "TryDivide", "TryNegate", "Add", "Subtract", "Min", "Max",
+            "TryParse", "TryFormat", "TryRead", "TryWrite",
             "OverflowPolicy", "DefaultPolicy", "TextPolicy", "SerializationWidth", "SerializationEndianness", "Unit",
             "ToString", "Equals", "GetHashCode", "CompareTo", "op_Explicit", "op_CheckedExplicit", "op_Implicit",
             "op_Equality", "op_Inequality", "op_LessThan", "op_GreaterThan", "op_LessThanOrEqual", "op_GreaterThanOrEqual"
@@ -619,6 +622,59 @@ public sealed class GeneratorCompilationTests
         Assert.Empty(result.Diagnostics);
         Assert.Empty(result.GeneratedTrees);
         AssertCompiles(output);
+    }
+
+    [Theory]
+    [InlineData("SSNF001", "[BoundedFixed(16, 0, 65536)] struct F;")]
+    [InlineData("SSNF002", "[BoundedFixed(0, 0, 10)] partial struct F;")]
+    [InlineData("SSNF002", "[BoundedFixed(63, 0, 10)] partial struct F;")]
+    [InlineData("SSNF003", "[BoundedFixed(16, 10, 5)] partial struct F;")]
+    [InlineData("SSNF004", "[BoundedFixed(16, 0, 10)] partial struct F<T>;")]
+    [InlineData("SSNF005", "[BoundedFixed(16, 0, 10)] partial struct F { public static int Scale => 1; }")]
+    [InlineData("SSNF006", "[BoundedFixed(16, 0, 10, Unit = \" \")] partial struct F;")]
+    [InlineData("SSNF007", "[BoundedFixed(16, 1, 10, DefaultPolicy = DefaultValuePolicy.ZeroValid)] partial struct F;")]
+    public void BoundedFixed_invalid_contracts_emit_diagnostics_without_code(string expectedId, string declaration)
+    {
+        var compilation = CSharpCompilation.Create("FixedFixture",
+            [CSharpSyntaxTree.ParseText("using SharpSafeNumerics;\n" + declaration, ParseOptions)],
+            References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, checkOverflow: true));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create([new BoundedFixedGenerator().AsSourceGenerator()],
+            parseOptions: ParseOptions);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out _, out _);
+        var result = driver.GetRunResult();
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal(expectedId, diagnostic.Id);
+        Assert.Empty(result.GeneratedTrees);
+    }
+
+    [Fact]
+    public void BoundedFixed_incremental_pipeline_caches_unrelated_edits()
+    {
+        var tree1 = CSharpSyntaxTree.ParseText("""
+            using SharpSafeNumerics;
+            [BoundedFixed(16, -65536, 65536, DefaultPolicy = DefaultValuePolicy.ZeroValid, Unit = "rad")]
+            public readonly partial struct AngleQ16;
+            """, ParseOptions);
+        var tree2 = CSharpSyntaxTree.ParseText("internal static class Unrelated { public static int X => 1; }", ParseOptions);
+        var compilation = CSharpCompilation.Create("FixedCacheFixture", [tree1, tree2], References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, checkOverflow: true));
+
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            [new BoundedFixedGenerator().AsSourceGenerator()],
+            parseOptions: ParseOptions,
+            driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true));
+
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output1, out _);
+        AssertCompiles(output1);
+
+        var updated = compilation.ReplaceSyntaxTree(tree2,
+            CSharpSyntaxTree.ParseText("internal static class Unrelated { public static int X => 2; }", ParseOptions));
+        driver = driver.RunGeneratorsAndUpdateCompilation(updated, out var output2, out _);
+        AssertCompiles(output2);
+
+        var runResult = Assert.Single(driver.GetRunResult().Results);
+        var modelStep = runResult.TrackedSteps["BoundedFixedModels"].Single();
+        Assert.Equal(IncrementalStepRunReason.Cached, modelStep.Outputs.Single().Reason);
     }
 
     private static (Compilation Output, GeneratorDriverRunResult Result) Generate(string source,

@@ -33,15 +33,26 @@ operation children only expose the compiler's checked flags.
 | SSN1006 | Direct use of the generator's raw constructor or storage, generated input casts, and throwing `.Value` reads or casts out on non-`ZeroValid` generated domains, `Bounded<T, TRange>`, `NumericResult<T>`, `DecimalResult<T>`, or `IeeeDecimalResult<T>`. Also catches named BCL reinterpretation calls involving a bounded or nullable bounded type, such as `Unsafe.As`, `Unsafe.BitCast` and `MemoryMarshal.Read`. | Generated `TryCreate`, `TryGetValue`, `TryConvertTo`, or domain codec |
 | SSN1007 | Evident managed allocation sites such as reference or anonymous object creation, reference-constrained `new T()`, explicit arrays, nonempty array collection expressions and expanded array `params`, boxing, nonconstant interpolated strings materialized as strings or format objects, and evident capture by a lambda. The capture check follows statically bound local-function calls, and the rule also reports explicit or instance-bound method-group delegates and local-function method-group delegates. | Value types, caller-owned buffers, and direct calls when appropriate |
 | SSN1008 | Explicit `default`, `default(TDomain)`, or implicit zero-initializing parameterless `new` of a bounded domain configured with `DefaultValuePolicy.Invalid`, including when the option is omitted. | Generated `TryCreate` |
+| SSN1009 | Opt-in (`isEnabledByDefault: false`) warning for throwing built-in integer operations inside `[StrictNumeric]`: checked `+`/`-`/`*`/unary `-`/`++`/`--`/compound assignments, integer `/` and `%`, and `INumberBase<T>.CreateChecked`. | `SafeInteger.Add`, `Subtract`, `Multiply`, `Divide`, `TryRemainder`, `TryConvert` |
+
+`StrictNumericCodeFixProvider` provides automated Roslyn code fixes for `SSN1001`, `SSN1002`, `SSN1004`, `SSN1006`, `SSN1008`, and `SSN1009`.
 
 SSN1007 also recognizes calls to the optional library's allocating SafeDecimal
 TryAdd, TrySubtract, TryMultiply, TryDivide and TryConvert helpers in strict
 scopes. TryNegate is excluded because it does not perform the rational
-exactness check. Calls to `IeeeDecimal<T>` helpers also warn except `Copy`,
-`Negate`, `Abs`, `CopySign`, `IsSignMinus` and `Radix`, whose implementations
-operate directly on carrier bits without boxing or BigInteger allocations. Optional symbols resolve from their actual assembly, including
-alias-only references; unrelated lookalikes do not match. This bounded known-API
-check does not infer arbitrary transitive allocations.
+exactness check. Calls to `IeeeDecimal<T>` helpers also warn except operations
+proven allocation-free across all three decimal formats (`Copy`, `Negate`, `Abs`,
+`CopySign`, `IsSignMinus`, `Radix`, `Format`, `IsCanonical`, `IsSignaling`,
+`Class`, `CompareQuiet`, `CompareSignaling`, `TotalOrder`, `TotalOrderMag`,
+`SameQuantum`, `Quantum`, `NextUp`, `NextDown`, `RoundToIntegral`,
+`RoundToIntegralExact`, `EncodeBinaryBits`, `EncodeDecimalBits`,
+`DecodeBinaryBits`, `DecodeDecimalBits`, `GetPayloadBits`, `CreateNaNBits`,
+`SetPayload`, `SetPayloadSignaling`, `IsFinite`, `IsInfinite`, `IsNaN`,
+`IsZero`, `IsNormal`, `IsSubnormal`, `LogB`, `GetQuantum`, quiet/signaling
+comparison predicates, and the `Minimum`/`Maximum` family). Optional symbols
+resolve from their actual assembly, including alias-only references; unrelated
+lookalikes do not match. This bounded known-API check does not infer arbitrary
+transitive allocations.
 
 The analyzer keeps checked narrowing under SSN1001 because a range failure
 throws even when wraparound is disabled. Exact constant casts,

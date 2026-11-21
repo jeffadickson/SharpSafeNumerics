@@ -25,28 +25,28 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
     private static IeeeDecimalResult<T> Extremum(T left, T right, IeeeDecimalContext c, bool maximum, bool magnitude, bool number)
     {
         if (!Valid(c)) return IeeeDecimalResult<T>.Fail(ArithmeticError.OutOfRange);
-        var a = IeeeDecimalCodec<T>.Decode(left); var b = IeeeDecimalCodec<T>.Decode(right);
-        if (NaN(a) || NaN(b))
+        var a = IeeeDecimalCodec<T>.DecodeFast(left); var b = IeeeDecimalCodec<T>.DecodeFast(right);
+        if (NaNFast(a) || NaNFast(b))
         {
-            if (number && NaN(a) != NaN(b)) return Special(NaN(a) ? b : a, c, a.Kind == DecimalKind.SignalingNaN || b.Kind == DecimalKind.SignalingNaN ? IeeeDecimalFlags.Invalid : 0);
-            return Propagate(c, a, b);
+            if (number && NaNFast(a) != NaNFast(b)) return SpecialFast(NaNFast(a) ? b : a, c, a.Kind == DecimalKind.SignalingNaN || b.Kind == DecimalKind.SignalingNaN ? IeeeDecimalFlags.Invalid : 0);
+            return PropagateFast(c, a, b);
         }
         int order = ReductionMagnitudeCompare(a, b);
         if (!magnitude && a.Negative != b.Negative) order = a.Negative ? -1 : 1;
         else if (!magnitude && a.Negative) order = -order;
         // Equal numerical cohorts retain the left operand; opposite signs use numeric order even in magnitude operations.
         if (order == 0 && a.Negative != b.Negative) order = a.Negative ? -1 : 1;
-        return Special((maximum ? order >= 0 : order <= 0) ? a : b, c);
+        return SpecialFast((maximum ? order >= 0 : order <= 0) ? a : b, c);
     }
-    private static int ReductionMagnitudeCompare(DecimalParts a, DecimalParts b)
+    private static int ReductionMagnitudeCompare(FastParts a, FastParts b)
     {
         if (a.Kind == DecimalKind.Infinity || b.Kind == DecimalKind.Infinity) return a.Kind == b.Kind ? 0 : a.Kind == DecimalKind.Infinity ? 1 : -1;
-        if (a.Coefficient.IsZero || b.Coefficient.IsZero) return a.Coefficient.IsZero == b.Coefficient.IsZero ? 0 : a.Coefficient.IsZero ? -1 : 1;
-        int aHigh = a.Exponent + Digits(a.Coefficient) - 1;
-        int bHigh = b.Exponent + Digits(b.Coefficient) - 1;
+        if (a.Coefficient == 0 || b.Coefficient == 0) return (a.Coefficient == 0) == (b.Coefficient == 0) ? 0 : a.Coefficient == 0 ? -1 : 1;
+        int aHigh = a.Exponent + DecimalUInt128Math.Digits(a.Coefficient) - 1;
+        int bHigh = b.Exponent + DecimalUInt128Math.Digits(b.Coefficient) - 1;
         if (aHigh != bHigh) return aHigh.CompareTo(bHigh);
         int e = Math.Min(a.Exponent, b.Exponent);
-        return (a.Coefficient * Pow(a.Exponent - e)).CompareTo(b.Coefficient * Pow(b.Exponent - e));
+        return (a.Coefficient * DecimalUInt128Math.Pow10[a.Exponent - e]).CompareTo(b.Coefficient * DecimalUInt128Math.Pow10[b.Exponent - e]);
     }
     /// <summary>Accumulates an exact sum and rounds once. Preferred quantum is the least input quantum; empty input returns +0E0.</summary>
     /// <remarks>Exact cancellation uses negative zero only toward negative infinity. Uniformly signed zero terms retain their sign.</remarks>

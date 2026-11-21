@@ -110,6 +110,78 @@ public static partial class SafeInteger
         return ArithmeticError.None;
     }
 
+    /// <summary>Compute the exact absolute value, rejecting signed MinValue with Overflow.</summary>
+    public static ArithmeticError TryAbs<T>(T input, out T value)
+        where T : struct, IBinaryInteger<T>, IMinMaxValue<T>
+    {
+        if (!T.IsNegative(input))
+        {
+            value = input;
+            return ArithmeticError.None;
+        }
+        return TryNegate(input, out value);
+    }
+
+    /// <summary>Compute integer remainder, rejecting zero divisor and avoiding MinValue % -1 CLR overflow.</summary>
+    public static ArithmeticError TryRemainder<T>(T left, T right, out T value)
+        where T : struct, IBinaryInteger<T>, IMinMaxValue<T>
+    {
+        value = T.Zero;
+        if (right == T.Zero) return ArithmeticError.DivideByZero;
+        if (left == T.MinValue && T.IsNegative(right) && right == -T.One)
+            return ArithmeticError.None;
+        value = left % right;
+        return ArithmeticError.None;
+    }
+
+    /// <summary>Compute quotient and remainder together, rejecting zero divisor and signed MinValue / -1.</summary>
+    public static ArithmeticError TryDivRem<T>(T left, T right, out T quotient, out T remainder)
+        where T : struct, IBinaryInteger<T>, IMinMaxValue<T>
+    {
+        quotient = T.Zero;
+        remainder = T.Zero;
+        if (right == T.Zero) return ArithmeticError.DivideByZero;
+        if (left == T.MinValue && T.IsNegative(right) && right == -T.One)
+            return ArithmeticError.Overflow;
+        (quotient, remainder) = T.DivRem(left, right);
+        return ArithmeticError.None;
+    }
+
+    /// <summary>Shift left without losing sign or magnitude bits; shift count must lie in [0, bitWidth).</summary>
+    public static ArithmeticError TryShiftLeft<T>(T input, int shift, out T value)
+        where T : struct, IBinaryInteger<T>, IMinMaxValue<T>
+    {
+        value = T.Zero;
+        int bitWidth = int.CreateTruncating(T.PopCount(T.AllBitsSet));
+        if ((uint)shift >= (uint)bitWidth) return ArithmeticError.OutOfRange;
+        T shifted = unchecked(input << shift);
+        if ((shifted >> shift) != input || T.IsNegative(shifted) != T.IsNegative(input))
+            return T.IsNegative(input) ? ArithmeticError.Underflow : ArithmeticError.Overflow;
+        value = shifted;
+        return ArithmeticError.None;
+    }
+
+    /// <summary>Arithmetic shift right; shift count must lie in [0, bitWidth).</summary>
+    public static ArithmeticError TryShiftRight<T>(T input, int shift, out T value)
+        where T : struct, IBinaryInteger<T>, IMinMaxValue<T>
+    {
+        value = T.Zero;
+        int bitWidth = int.CreateTruncating(T.PopCount(T.AllBitsSet));
+        if ((uint)shift >= (uint)bitWidth) return ArithmeticError.OutOfRange;
+        value = input >> shift;
+        return ArithmeticError.None;
+    }
+
+    /// <summary>Clamp a value into an inclusive numeric range, rejecting reversed bounds.</summary>
+    public static ArithmeticError TryClamp<T>(T input, T minimum, T maximum, out T value)
+        where T : struct, IBinaryInteger<T>, IMinMaxValue<T>
+    {
+        value = T.Zero;
+        if (minimum > maximum) return ArithmeticError.OutOfRange;
+        value = input < minimum ? minimum : input > maximum ? maximum : input;
+        return ArithmeticError.None;
+    }
+
     /// <summary>Add using an explicitly selected overflow policy.</summary>
     public static NumericResult<T> Add<T>(T left, T right, ArithmeticPolicy policy = ArithmeticPolicy.Reject)
         where T : struct, IBinaryInteger<T>, IMinMaxValue<T>
@@ -138,6 +210,40 @@ public static partial class SafeInteger
         var error = TryMultiply(left, right, out T value);
         if (error == ArithmeticError.None) return NumericResult<T>.Ok(value);
         return Resolve(left, right, error, policy, BinaryOp.Multiply);
+    }
+
+    /// <summary>Divide using an explicitly selected policy. Zero divisor fails with DivideByZero (or throws under Throw).</summary>
+    public static NumericResult<T> Divide<T>(T left, T right, ArithmeticPolicy policy = ArithmeticPolicy.Reject)
+        where T : struct, IBinaryInteger<T>, IMinMaxValue<T>
+    {
+        ValidatePolicy(policy);
+        var error = TryDivide(left, right, out T value);
+        if (error == ArithmeticError.None) return NumericResult<T>.Ok(value);
+        if (error == ArithmeticError.DivideByZero)
+            return policy == ArithmeticPolicy.Throw ? throw new DivideByZeroException() : NumericResult<T>.Fail(error);
+        return policy switch
+        {
+            ArithmeticPolicy.Reject => NumericResult<T>.Fail(error),
+            ArithmeticPolicy.Saturate => NumericResult<T>.Ok(T.MaxValue),
+            ArithmeticPolicy.Wrap => NumericResult<T>.Ok(T.MinValue),
+            _ => throw new OverflowException(error.ToString())
+        };
+    }
+
+    /// <summary>Negate using an explicitly selected overflow policy.</summary>
+    public static NumericResult<T> Negate<T>(T input, ArithmeticPolicy policy = ArithmeticPolicy.Reject)
+        where T : struct, IBinaryInteger<T>, IMinMaxValue<T>
+    {
+        ValidatePolicy(policy);
+        var error = TryNegate(input, out T value);
+        if (error == ArithmeticError.None) return NumericResult<T>.Ok(value);
+        return policy switch
+        {
+            ArithmeticPolicy.Reject => NumericResult<T>.Fail(error),
+            ArithmeticPolicy.Saturate => NumericResult<T>.Ok(error == ArithmeticError.Overflow ? T.MaxValue : T.MinValue),
+            ArithmeticPolicy.Wrap => NumericResult<T>.Ok(unchecked(T.Zero - input)),
+            _ => throw new OverflowException(error.ToString())
+        };
     }
 
     private enum BinaryOp : byte { Add, Subtract, Multiply }

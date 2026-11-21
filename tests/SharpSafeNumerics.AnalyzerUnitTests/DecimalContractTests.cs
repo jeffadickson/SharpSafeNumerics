@@ -196,7 +196,6 @@ public sealed class DecimalContractTests
     [InlineData("Add(value, value)")]
     [InlineData("FromInteger(123)")]
     [InlineData("ToBinary<double>(value)")]
-    [InlineData("IsFinite(value)")]
     [InlineData("EncodeBinary(value)")]
     [InlineData("Sin(value)")]
     [InlineData("Parse(\"1.25\")")]
@@ -222,6 +221,17 @@ public sealed class DecimalContractTests
     [InlineData("CopySign(value, value)")]
     [InlineData("IsSignMinus(value)")]
     [InlineData("Radix()")]
+    [InlineData("IsFinite(value)")]
+    [InlineData("IsCanonical(value)")]
+    [InlineData("TotalOrder(value, value)")]
+    [InlineData("RoundToIntegral(value)")]
+    [InlineData("EncodeBinaryBits(value)")]
+    [InlineData("GetPayloadBits(value)")]
+    [InlineData("CreateNaNBits(7)")]
+    [InlineData("Minimum(value, value)")]
+    [InlineData("QuietLessEqual(value, value)")]
+    [InlineData("LogB(value)")]
+    [InlineData("GetQuantum(value)")]
     public async Task Proven_nonallocating_ieee_helpers_do_not_warn(string operation)
     {
         Assert.Empty(await Analyze($$"""

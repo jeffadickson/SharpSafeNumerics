@@ -74,6 +74,51 @@ public sealed class BoundedIntegerAttribute : Attribute
 
     /// <summary>Optional display unit. It does not alter the stored value or perform conversion.</summary>
     public string? Unit { get; set; }
+
+    /// <summary>
+    /// When true with <see cref="ArithmeticPolicy.Wrap"/>, generated Add and Subtract wrap modulo the
+    /// declared [Minimum, Maximum] interval rather than wrapping at storage width and rejecting out-of-range results.
+    /// </summary>
+    public bool WrapWithinDomain { get; set; }
+
+    /// <summary>
+    /// When true, generates an AOT-safe System.Text.Json converter and decorates the struct with JsonConverterAttribute.
+    /// </summary>
+    public bool GenerateJsonConverter { get; set; }
+}
+
+/// <summary>
+/// Declares a signed 64-bit Q(64-F).F fixed-point domain on a partial struct with exact Int128 quantization.
+/// Bounds are expressed in scaled raw units (<c>raw / 2^FractionalBits</c>).
+/// </summary>
+[AttributeUsage(AttributeTargets.Struct, AllowMultiple = false, Inherited = false)]
+public sealed class BoundedFixedAttribute : Attribute
+{
+    /// <summary>Create a bounded signed fixed-point domain declaration.</summary>
+    public BoundedFixedAttribute(int fractionalBits, long minimumRaw, long maximumRaw)
+    {
+        FractionalBits = fractionalBits;
+        MinimumRaw = minimumRaw;
+        MaximumRaw = maximumRaw;
+    }
+
+    /// <summary>Number of binary fractional bits in [1, 62].</summary>
+    public int FractionalBits { get; }
+
+    /// <summary>Inclusive minimum raw scaled integer.</summary>
+    public long MinimumRaw { get; }
+
+    /// <summary>Inclusive maximum raw scaled integer.</summary>
+    public long MaximumRaw { get; }
+
+    /// <summary>Determines whether the generated default value is invalid or represents zero.</summary>
+    public DefaultValuePolicy DefaultPolicy { get; set; } = DefaultValuePolicy.Invalid;
+
+    /// <summary>Byte order for the generated 8-byte binary codec.</summary>
+    public IntegerEndianness Endianness { get; set; } = IntegerEndianness.LittleEndian;
+
+    /// <summary>Optional display unit metadata.</summary>
+    public string? Unit { get; set; }
 }
 
 /// <summary>Marks a type or method as a strict numeric scope for analyzer enforcement.</summary>
