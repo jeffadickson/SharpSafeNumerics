@@ -1,4 +1,7 @@
 #nullable enable
+override SharpSafeNumerics.Bounded<T, TRange>.Equals(object? obj) -> bool
+override SharpSafeNumerics.Bounded<T, TRange>.GetHashCode() -> int
+override SharpSafeNumerics.Bounded<T, TRange>.ToString() -> string!
 override SharpSafeNumerics.Fixed64.Equals(object? obj) -> bool
 override SharpSafeNumerics.Fixed64.GetHashCode() -> int
 SharpSafeNumerics.ArithmeticError
@@ -29,6 +32,8 @@ SharpSafeNumerics.BatchArithmeticResult.IsSuccess.get -> bool
 SharpSafeNumerics.BatchArithmeticResult.VectorWidthUsed.get -> int
 SharpSafeNumerics.Bounded<T, TRange>
 SharpSafeNumerics.Bounded<T, TRange>.Bounded() -> void
+SharpSafeNumerics.Bounded<T, TRange>.CompareTo(SharpSafeNumerics.Bounded<T, TRange> other) -> int
+SharpSafeNumerics.Bounded<T, TRange>.Equals(SharpSafeNumerics.Bounded<T, TRange> other) -> bool
 SharpSafeNumerics.Bounded<T, TRange>.IsValid.get -> bool
 SharpSafeNumerics.Bounded<T, TRange>.TryAdd(T delta, out SharpSafeNumerics.Bounded<T, TRange> value) -> SharpSafeNumerics.ArithmeticError
 SharpSafeNumerics.Bounded<T, TRange>.TryGetValue(out T value) -> bool
@@ -55,6 +60,7 @@ SharpSafeNumerics.DefaultValuePolicy
 SharpSafeNumerics.DefaultValuePolicy.Invalid = 0 -> SharpSafeNumerics.DefaultValuePolicy
 SharpSafeNumerics.DefaultValuePolicy.ZeroValid = 1 -> SharpSafeNumerics.DefaultValuePolicy
 SharpSafeNumerics.Fixed64
+SharpSafeNumerics.Fixed64.CompareTo(SharpSafeNumerics.Fixed64 other) -> int
 SharpSafeNumerics.Fixed64.Equals(SharpSafeNumerics.Fixed64 other) -> bool
 SharpSafeNumerics.Fixed64.Fixed64() -> void
 SharpSafeNumerics.Fixed64.RawValue.get -> long
@@ -84,8 +90,20 @@ SharpSafeNumerics.SafeFixed
 SharpSafeNumerics.SafeInteger
 SharpSafeNumerics.StrictNumericAttribute
 SharpSafeNumerics.StrictNumericAttribute.StrictNumericAttribute() -> void
+static SharpSafeNumerics.Bounded<T, TRange>.operator !=(SharpSafeNumerics.Bounded<T, TRange> left, SharpSafeNumerics.Bounded<T, TRange> right) -> bool
+static SharpSafeNumerics.Bounded<T, TRange>.operator <(SharpSafeNumerics.Bounded<T, TRange> left, SharpSafeNumerics.Bounded<T, TRange> right) -> bool
+static SharpSafeNumerics.Bounded<T, TRange>.operator <=(SharpSafeNumerics.Bounded<T, TRange> left, SharpSafeNumerics.Bounded<T, TRange> right) -> bool
+static SharpSafeNumerics.Bounded<T, TRange>.operator ==(SharpSafeNumerics.Bounded<T, TRange> left, SharpSafeNumerics.Bounded<T, TRange> right) -> bool
+static SharpSafeNumerics.Bounded<T, TRange>.operator >(SharpSafeNumerics.Bounded<T, TRange> left, SharpSafeNumerics.Bounded<T, TRange> right) -> bool
+static SharpSafeNumerics.Bounded<T, TRange>.operator >=(SharpSafeNumerics.Bounded<T, TRange> left, SharpSafeNumerics.Bounded<T, TRange> right) -> bool
 static SharpSafeNumerics.Bounded<T, TRange>.TryCreate(T input, out SharpSafeNumerics.Bounded<T, TRange> value) -> SharpSafeNumerics.ArithmeticError
 static SharpSafeNumerics.Fixed64.FromRaw(long rawValue) -> SharpSafeNumerics.Fixed64
+static SharpSafeNumerics.Fixed64.operator !=(SharpSafeNumerics.Fixed64 left, SharpSafeNumerics.Fixed64 right) -> bool
+static SharpSafeNumerics.Fixed64.operator <(SharpSafeNumerics.Fixed64 left, SharpSafeNumerics.Fixed64 right) -> bool
+static SharpSafeNumerics.Fixed64.operator <=(SharpSafeNumerics.Fixed64 left, SharpSafeNumerics.Fixed64 right) -> bool
+static SharpSafeNumerics.Fixed64.operator ==(SharpSafeNumerics.Fixed64 left, SharpSafeNumerics.Fixed64 right) -> bool
+static SharpSafeNumerics.Fixed64.operator >(SharpSafeNumerics.Fixed64 left, SharpSafeNumerics.Fixed64 right) -> bool
+static SharpSafeNumerics.Fixed64.operator >=(SharpSafeNumerics.Fixed64 left, SharpSafeNumerics.Fixed64 right) -> bool
 static SharpSafeNumerics.NumericResult<T>.Fail(SharpSafeNumerics.ArithmeticError error) -> SharpSafeNumerics.NumericResult<T>
 static SharpSafeNumerics.NumericResult<T>.Ok(T value) -> SharpSafeNumerics.NumericResult<T>
 static SharpSafeNumerics.SafeFixed.Add(SharpSafeNumerics.Fixed64 left, SharpSafeNumerics.Fixed64 right) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Fixed64>

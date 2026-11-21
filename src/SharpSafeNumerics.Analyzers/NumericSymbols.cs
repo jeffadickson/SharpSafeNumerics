@@ -19,6 +19,10 @@ internal sealed class NumericSymbols
     private const string GeneratorName = "SharpSafeNumerics.Generator";
     private readonly CSharpCompilation compilation;
     private readonly INamedTypeSymbol? bounded;
+    private readonly INamedTypeSymbol? boundedGeneric;
+    private readonly INamedTypeSymbol? arithmeticError;
+    private readonly INamedTypeSymbol? batchError;
+    private readonly INamedTypeSymbol? batchResult;
     private readonly INamedTypeSymbol? policy;
     private readonly INamedTypeSymbol? defaultPolicy;
     private readonly INamedTypeSymbol? int128;
@@ -45,6 +49,10 @@ internal sealed class NumericSymbols
             compilation.SourceModule.ReferencedAssemblySymbols.FirstOrDefault(assembly => assembly.Name == CoreAssemblyName);
         Strict = core?.GetTypeByMetadataName("SharpSafeNumerics.StrictNumericAttribute");
         Result = core?.GetTypeByMetadataName("SharpSafeNumerics.NumericResult`1");
+        boundedGeneric = core?.GetTypeByMetadataName("SharpSafeNumerics.Bounded`2");
+        arithmeticError = core?.GetTypeByMetadataName("SharpSafeNumerics.ArithmeticError");
+        batchError = core?.GetTypeByMetadataName("SharpSafeNumerics.BatchArithmeticError");
+        batchResult = core?.GetTypeByMetadataName("SharpSafeNumerics.BatchArithmeticResult");
         var decimals = compilation.Assembly.Name == DecimalAssemblyName ? compilation.Assembly :
             compilation.SourceModule.ReferencedAssemblySymbols.FirstOrDefault(assembly => assembly.Name == DecimalAssemblyName);
         decimalResult = decimals?.GetTypeByMetadataName("SharpSafeNumerics.DecimalResult`1");
@@ -83,12 +91,29 @@ internal sealed class NumericSymbols
         return false;
     }
 
-    internal bool HasNumericResult => Result is not null || decimalResult is not null || ieeeDecimalResult is not null;
+    internal bool HasNumericResult =>
+        Result is not null || batchResult is not null || arithmeticError is not null || batchError is not null ||
+        decimalResult is not null || ieeeDecimalResult is not null;
 
-    internal bool IsNumericResult(ITypeSymbol? type) =>
-        Matches(Result, UnwrapNullable(type)?.OriginalDefinition) ||
-        Matches(decimalResult, UnwrapNullable(type)?.OriginalDefinition) ||
-        Matches(ieeeDecimalResult, UnwrapNullable(type)?.OriginalDefinition);
+    internal bool IsNumericResult(ITypeSymbol? type)
+    {
+        var unwrapped = UnwrapNullable(type)?.OriginalDefinition;
+        return Matches(Result, unwrapped) ||
+            Matches(batchResult, unwrapped) ||
+            Matches(arithmeticError, unwrapped) ||
+            Matches(batchError, unwrapped) ||
+            Matches(decimalResult, unwrapped) ||
+            Matches(ieeeDecimalResult, unwrapped);
+    }
+
+    internal bool IsThrowingResultOrBoundedValue(IPropertySymbol property)
+    {
+        var owner = property.ContainingType?.OriginalDefinition;
+        return Matches(Result, owner) ||
+            Matches(boundedGeneric, owner) ||
+            Matches(decimalResult, owner) ||
+            Matches(ieeeDecimalResult, owner);
+    }
 
     internal bool IsAllocatingDecimalHelper(IMethodSymbol method) =>
         method.IsStatic && (
@@ -96,10 +121,10 @@ internal sealed class NumericSymbols
             Matches(safeDecimal, method.ContainingType) &&
             method.Name is "TryAdd" or "TrySubtract" or "TryMultiply" or "TryDivide" or "TryConvert" ||
             // IEEE operations generally decode BigInteger representations or refine intervals.
-            // Only Copy, IsSignMinus and Radix avoid those paths. In particular IEEE sign
-            // changes use the allocating interchange codec, unlike SafeDecimal.TryNegate.
+            // Copy, sign-bit operations (Negate, Abs, CopySign), IsSignMinus and Radix
+            // operate directly on carrier bits without boxing or BigInteger allocations.
             Matches(ieeeDecimal, method.ContainingType.OriginalDefinition) &&
-            method.Name is not ("Copy" or "IsSignMinus" or "Radix"));
+            method.Name is not ("Copy" or "Negate" or "Abs" or "CopySign" or "IsSignMinus" or "Radix"));
 
     internal bool IsThrowConstant(IOperation operation)
     {

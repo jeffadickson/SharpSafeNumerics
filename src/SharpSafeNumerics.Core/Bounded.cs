@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Jeff Dickson.
 // SPDX-License-Identifier: MIT
 
+using System.Globalization;
 using System.Numerics;
 
 namespace SharpSafeNumerics;
@@ -20,7 +21,7 @@ public interface IStaticIntegerRange<T>
 /// Value-constrained integer with explicit validity. default(Bounded&lt;T,TRange&gt;) is invalid.
 /// Does not allocate in its built-in integer Try* paths.
 /// </summary>
-public readonly struct Bounded<T, TRange>
+public readonly struct Bounded<T, TRange> : IEquatable<Bounded<T, TRange>>, IComparable<Bounded<T, TRange>>
     where T : struct, IBinaryInteger<T>, IMinMaxValue<T>
     where TRange : IStaticIntegerRange<T>
 {
@@ -77,4 +78,40 @@ public readonly struct Bounded<T, TRange>
         if (error != ArithmeticError.None) return error;
         return TryCreate(difference, out value);
     }
+
+    /// <summary>Formats a valid value in invariant decimal text, or &lt;invalid&gt; when uninitialized.</summary>
+    public override string ToString() =>
+        _valid ? _value.ToString(null, CultureInfo.InvariantCulture) : "<invalid>";
+
+    /// <summary>Compares validity and numeric value. Two invalid values are equal.</summary>
+    public bool Equals(Bounded<T, TRange> other) =>
+        _valid == other._valid && (!_valid || _value == other._value);
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is Bounded<T, TRange> other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => _valid ? _value.GetHashCode() : 0;
+
+    /// <summary>Orders invalid values before valid values, then orders by numeric value.</summary>
+    public int CompareTo(Bounded<T, TRange> other) =>
+        _valid != other._valid ? (_valid ? 1 : -1) : (!_valid ? 0 : _value.CompareTo(other._value));
+
+    /// <summary>Tests value equality.</summary>
+    public static bool operator ==(Bounded<T, TRange> left, Bounded<T, TRange> right) => left.Equals(right);
+
+    /// <summary>Tests value inequality.</summary>
+    public static bool operator !=(Bounded<T, TRange> left, Bounded<T, TRange> right) => !left.Equals(right);
+
+    /// <summary>Checks whether the left value sorts before the right value.</summary>
+    public static bool operator <(Bounded<T, TRange> left, Bounded<T, TRange> right) => left.CompareTo(right) < 0;
+
+    /// <summary>Checks whether the left value sorts after the right value.</summary>
+    public static bool operator >(Bounded<T, TRange> left, Bounded<T, TRange> right) => left.CompareTo(right) > 0;
+
+    /// <summary>Checks whether the left value sorts at or before the right value.</summary>
+    public static bool operator <=(Bounded<T, TRange> left, Bounded<T, TRange> right) => left.CompareTo(right) <= 0;
+
+    /// <summary>Checks whether the left value sorts at or after the right value.</summary>
+    public static bool operator >=(Bounded<T, TRange> left, Bounded<T, TRange> right) => left.CompareTo(right) >= 0;
 }

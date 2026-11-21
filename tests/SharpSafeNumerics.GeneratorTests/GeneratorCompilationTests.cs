@@ -449,6 +449,178 @@ public sealed class GeneratorCompilationTests
         AssertCompiles(output);
     }
 
+    [Fact]
+    public void Incremental_generator_reuses_cached_outputs_across_unrelated_edits()
+    {
+        const string initial = """
+            using SharpSafeNumerics;
+            [BoundedInteger(typeof(int), "0", "63", OverflowPolicy = ArithmeticPolicy.Saturate, Unit = "entries")]
+            public readonly partial struct CachedDepth;
+            public static class Unrelated { public static int Value => 1; }
+            """;
+        const string unrelatedEdit = """
+            using SharpSafeNumerics;
+            [BoundedInteger(typeof(int), "0", "63", OverflowPolicy = ArithmeticPolicy.Saturate, Unit = "entries")]
+            public readonly partial struct CachedDepth;
+            public static class Unrelated { public static int Value => 2; }
+            """;
+        const string contractEdit = """
+            using SharpSafeNumerics;
+            [BoundedInteger(typeof(int), "0", "127", OverflowPolicy = ArithmeticPolicy.Saturate, Unit = "entries")]
+            public readonly partial struct CachedDepth;
+            public static class Unrelated { public static int Value => 2; }
+            """;
+
+        var tree1 = CSharpSyntaxTree.ParseText(initial, ParseOptions, path: "Model.cs");
+        var compilation1 = CSharpCompilation.Create("IncrementalFixture", [tree1], References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, checkOverflow: true));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create(
+            [new BoundedIntegerGenerator().AsSourceGenerator()],
+            parseOptions: ParseOptions,
+            driverOptions: new GeneratorDriverOptions(default, trackIncrementalGeneratorSteps: true));
+
+        driver = driver.RunGenerators(compilation1);
+        var run1 = driver.GetRunResult().Results.Single();
+        Assert.Equal(IncrementalStepRunReason.New,
+            run1.TrackedSteps["BoundedIntegerModels"].Single().Outputs.Single().Reason);
+
+        var tree2 = CSharpSyntaxTree.ParseText(unrelatedEdit, ParseOptions, path: "Model.cs");
+        var compilation2 = compilation1.ReplaceSyntaxTree(tree1, tree2);
+        driver = driver.RunGenerators(compilation2);
+        var run2 = driver.GetRunResult().Results.Single();
+        var modelReason2 = run2.TrackedSteps["BoundedIntegerModels"].Single().Outputs.Single().Reason;
+        Assert.True(modelReason2 is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged,
+            $"Expected Cached or Unchanged on unrelated edit, got {modelReason2}");
+        var outputReason2 = run2.TrackedOutputSteps.Values.SelectMany(s => s).SelectMany(s => s.Outputs).Single().Reason;
+        Assert.Equal(IncrementalStepRunReason.Cached, outputReason2);
+
+        var tree3 = CSharpSyntaxTree.ParseText(contractEdit, ParseOptions, path: "Model.cs");
+        var compilation3 = compilation2.ReplaceSyntaxTree(tree2, tree3);
+        driver = driver.RunGenerators(compilation3);
+        var run3 = driver.GetRunResult().Results.Single();
+        Assert.Equal(IncrementalStepRunReason.Modified,
+            run3.TrackedSteps["BoundedIntegerModels"].Single().Outputs.Single().Reason);
+    }
+
+    [Fact]
+    public void Invalid_bounded_instances_compare_equal_regardless_of_raw_storage()
+    {
+        const string source = """
+            using System.Runtime.CompilerServices;
+            using SharpSafeNumerics;
+
+            [BoundedInteger(typeof(int), "1", "10")]
+            public readonly partial struct StrictRange;
+
+            public static class Probe
+            {
+                public static string Run()
+                {
+                    StrictRange defaultInvalid = default;
+                    // Simulate raw non-zero payload paired with __ssnValid == false (e.g. uninitialized interop buffer).
+                    ulong raw = 5UL;
+                    StrictRange dirtyInvalid = Unsafe.As<ulong, StrictRange>(ref raw);
+                    if (dirtyInvalid.IsValid) return "dirty instance should be invalid";
+                    if (!defaultInvalid.Equals(dirtyInvalid) || defaultInvalid != dirtyInvalid) return "invalid equality";
+                    if (defaultInvalid.CompareTo(dirtyInvalid) != 0 || dirtyInvalid.CompareTo(defaultInvalid) != 0) return "invalid compare";
+                    if (StrictRange.TryCreate(1, out var valid) != ArithmeticError.None) return "create valid";
+                    if (!(dirtyInvalid < valid) || !(valid > dirtyInvalid)) return "invalid ordering before valid";
+                    return "";
+                }
+            }
+            """;
+        AssertProbeSucceeds(source);
+    }
+
+    [Fact]
+    public void Generated_types_implement_ISpanFormattable_and_ISpanParsable_including_invalid_interpolation()
+    {
+        const string source = """
+            using System;
+            using System.Globalization;
+            using SharpSafeNumerics;
+
+            [BoundedInteger(typeof(int), "1", "63")]
+            public partial struct SpanDomain;
+
+            public static class Probe
+            {
+                private static T ParseGeneric<T>(ReadOnlySpan<char> text) where T : ISpanParsable<T> =>
+                    T.Parse(text, CultureInfo.InvariantCulture);
+
+                private static T ParseStringGeneric<T>(string text) where T : IParsable<T> =>
+                    T.Parse(text, CultureInfo.InvariantCulture);
+
+                private static bool TryParseString<T>(string? text, out T value) where T : IParsable<T> =>
+                    T.TryParse(text, CultureInfo.InvariantCulture, out value!);
+
+                private static string FormatGeneric<T>(in T value) where T : ISpanFormattable
+                {
+                    Span<char> buffer = stackalloc char[16];
+                    return value.TryFormat(buffer, out int written, default, CultureInfo.InvariantCulture)
+                        ? new string(buffer[..written])
+                        : "too-short";
+                }
+
+                public static string Run()
+                {
+                    var parsed = ParseGeneric<SpanDomain>("42");
+                    if (!parsed.IsValid || parsed.Value != 42) return "span parse";
+                    if (FormatGeneric(in parsed) != "42") return "span format valid";
+                    if ($"v={parsed}" != "v=42") return "interpolated valid";
+
+                    SpanDomain invalid = default;
+                    if (FormatGeneric(in invalid) != "<invalid>") return "span format invalid";
+                    if ($"v={invalid}" != "v=<invalid>") return "interpolated invalid";
+
+                    if (!TryParseString<SpanDomain>("7", out var seven) || seven.Value != 7) return "string tryparse";
+                    if (TryParseString<SpanDomain>(null, out var fromNull) || fromNull.IsValid) return "null tryparse";
+                    if (TryParseString<SpanDomain>("99", out var outOfRange) || outOfRange.IsValid) return "range tryparse";
+
+                    try { _ = ParseGeneric<SpanDomain>("99"); return "parse should throw"; }
+                    catch (FormatException) { }
+
+                    try { _ = ParseStringGeneric<SpanDomain>(null!); return "null parse should throw"; }
+                    catch (ArgumentNullException) { }
+
+                    return "";
+                }
+            }
+            """;
+        AssertProbeSucceeds(source);
+    }
+
+    [Fact]
+    public void Lookalike_bounded_attribute_outside_Core_is_ignored()
+    {
+        const string source = """
+            namespace SharpSafeNumerics
+            {
+                [System.AttributeUsage(System.AttributeTargets.Struct)]
+                public sealed class BoundedIntegerAttribute(System.Type t, string min, string max) : System.Attribute;
+            }
+            [SharpSafeNumerics.BoundedInteger(typeof(int), "0", "10")]
+            public partial struct ForeignDomain;
+            """;
+        var frameworkOnly = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+            .Split(Path.PathSeparator)
+            .Where(path => !Path.GetFileName(path).StartsWith("SharpSafeNumerics.", StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(path => MetadataReference.CreateFromFile(path))
+            .ToArray();
+        var compilation = CSharpCompilation.Create("ForeignFixture",
+            [CSharpSyntaxTree.ParseText(source, ParseOptions)],
+            frameworkOnly,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        GeneratorDriver driver = CSharpGeneratorDriver.Create([new BoundedIntegerGenerator().AsSourceGenerator()],
+            parseOptions: ParseOptions);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
+        var result = driver.GetRunResult();
+        Assert.Empty(result.Diagnostics);
+        Assert.Empty(result.GeneratedTrees);
+        AssertCompiles(output);
+    }
+
     private static (Compilation Output, GeneratorDriverRunResult Result) Generate(string source,
         Platform platform = Platform.AnyCpu)
     {

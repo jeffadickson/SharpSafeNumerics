@@ -27,7 +27,7 @@ public readonly struct BatchArithmeticResult
     private readonly BatchArithmeticError _error;
     /// <summary>Buffer-contract outcome, separate from each lane's arithmetic error.</summary>
     public BatchArithmeticError Error => _initialized ? _error : BatchArithmeticError.Uninitialized;
-    /// <summary>Widest vector loop actually executed: 256, 128, or zero. Failures report zero.</summary>
+    /// <summary>Widest vector loop actually executed: 512, 256, 128, or zero. Failures report zero.</summary>
     public int VectorWidthUsed { get; }
     /// <summary>Whether the batch completed; individual lanes may still report arithmetic failure.</summary>
     public bool IsSuccess => _initialized && _error == BatchArithmeticError.None;

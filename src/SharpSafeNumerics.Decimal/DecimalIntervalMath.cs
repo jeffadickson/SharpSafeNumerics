@@ -93,7 +93,7 @@ internal sealed class DecimalIntervalMath(int digits)
         // between x-1 and x+1: interval division could otherwise enclose values
         // outside (-1,1), where the logarithm series does not converge.
         if (value.Lower != value.Upper)
-            return new(Log(new(value.Lower, value.Lower)).Lower, Log(new(value.Upper, value.Upper)).Upper);
+            return new(Log(new Interval(value.Lower, value.Lower)).Lower, Log(new Interval(value.Upper, value.Upper)).Upper);
         // The positive point has d decimal digits. Scaling by 10^(d-digits-1)
         // places its outward bounds in [1,10], with width at most one scale unit.
         // No correction loop is needed; Log(10) uses the same bounded series.
@@ -104,6 +104,16 @@ internal sealed class DecimalIntervalMath(int digits)
         var mantissa = LogMantissa(scaled);
         // Near-one certification can use thousands of digits. Multiplication by
         // zero is exact, so do not evaluate the unused log(10) series in that case.
+        return exponent == 0 ? mantissa : Add(mantissa, Multiply(LogMantissa(Integer(10)), exponent));
+    }
+    internal Interval LogDecimal(DecimalParts value)
+    {
+        if (value.Negative || value.Coefficient.IsZero) throw new IntervalRefinementRequiredException();
+        int coeffDigits = value.Coefficient.ToString(System.Globalization.CultureInfo.InvariantCulture).Length;
+        int exponent = value.Exponent + coeffDigits - 1;
+        // Scale coefficient directly into [1, 10) without materializing 10^|value.Exponent|.
+        var scaled = Rational(value.Coefficient, BigInteger.Pow(10, coeffDigits - 1));
+        var mantissa = LogMantissa(scaled);
         return exponent == 0 ? mantissa : Add(mantissa, Multiply(LogMantissa(Integer(10)), exponent));
     }
     private Interval LogMantissa(Interval x)

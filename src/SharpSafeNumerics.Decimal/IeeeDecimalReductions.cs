@@ -41,6 +41,10 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
     private static int ReductionMagnitudeCompare(DecimalParts a, DecimalParts b)
     {
         if (a.Kind == DecimalKind.Infinity || b.Kind == DecimalKind.Infinity) return a.Kind == b.Kind ? 0 : a.Kind == DecimalKind.Infinity ? 1 : -1;
+        if (a.Coefficient.IsZero || b.Coefficient.IsZero) return a.Coefficient.IsZero == b.Coefficient.IsZero ? 0 : a.Coefficient.IsZero ? -1 : 1;
+        int aHigh = a.Exponent + Digits(a.Coefficient) - 1;
+        int bHigh = b.Exponent + Digits(b.Coefficient) - 1;
+        if (aHigh != bHigh) return aHigh.CompareTo(bHigh);
         int e = Math.Min(a.Exponent, b.Exponent);
         return (a.Coefficient * Pow(a.Exponent - e)).CompareTo(b.Coefficient * Pow(b.Exponent - e));
     }

@@ -150,8 +150,10 @@ public sealed class StrictNumericAnalyzer : DiagnosticAnalyzer
                 Report(context, DomainBypassRule, field, field.Field.Name);
                 break;
             case IPropertyReferenceOperation property when
-                property.Property.Name == "Value" && contracts.IsBoundedGeneratedMember(property.Property) &&
-                !contracts.IsZeroValid(property.Property.ContainingType) && !InsideNameOf(property):
+                property.Property.Name == "Value" && !InsideNameOf(property) &&
+                (contracts.IsBoundedGeneratedMember(property.Property) &&
+                    !contracts.IsZeroValid(property.Property.ContainingType) ||
+                 contracts.IsThrowingResultOrBoundedValue(property.Property)):
                 Report(context, DomainBypassRule, property, property.Property.Name);
                 break;
             case IObjectCreationOperation creation:

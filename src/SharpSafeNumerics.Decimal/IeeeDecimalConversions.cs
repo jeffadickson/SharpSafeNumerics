@@ -29,19 +29,36 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
         if (!Valid(context) || !ConversionIntegerSupported<TInteger>()) return RepresentationFailure<TInteger>();
         var part = IeeeDecimalCodec<T>.Decode(value);
         if (part.Kind != DecimalKind.Finite) return RepresentationResult(TInteger.Zero, IeeeDecimalFlags.Invalid, context);
-        BigInteger numerator = part.Coefficient, denominator = BigInteger.One;
-        if (part.Exponent >= 0) numerator *= Pow(part.Exponent); else denominator = Pow(-part.Exponent);
-        var integer = BigInteger.DivRem(numerator, denominator, out var remainder);
-        if (Increment(integer, remainder, denominator, part.Negative, context.Rounding)) integer++;
-        if (part.Negative) integer = -integer;
+        if (part.Coefficient.IsZero) return RepresentationResult(TInteger.Zero, IeeeDecimalFlags.None, context);
         var (width, signed) = ConversionIntegerWidth<TInteger>();
+        int decAdjusted = part.Exponent + Digits(part.Coefficient) - 1;
+        if (width != 0 && decAdjusted > 40) return RepresentationResult(TInteger.Zero, IeeeDecimalFlags.Invalid, context);
+        BigInteger integer;
+        bool inexact;
+        if (decAdjusted < -2)
+        {
+            // 0 < |value| < 0.1 < 0.5: nearest modes round to 0; directed away-from-zero rounds to +-1.
+            integer = context.Rounding == IeeeDecimalRounding.TowardPositive && !part.Negative ? BigInteger.One
+                : context.Rounding == IeeeDecimalRounding.TowardNegative && part.Negative ? -BigInteger.One
+                : BigInteger.Zero;
+            inexact = true;
+        }
+        else
+        {
+            BigInteger numerator = part.Coefficient, denominator = BigInteger.One;
+            if (part.Exponent >= 0) numerator *= Pow(part.Exponent); else denominator = Pow(-part.Exponent);
+            integer = BigInteger.DivRem(numerator, denominator, out var remainder);
+            if (Increment(integer, remainder, denominator, part.Negative, context.Rounding)) integer++;
+            if (part.Negative) integer = -integer;
+            inexact = !remainder.IsZero;
+        }
         if (width != 0)
         {
             BigInteger minimum = signed ? -(BigInteger.One << (width - 1)) : BigInteger.Zero;
             BigInteger maximum = (BigInteger.One << (signed ? width - 1 : width)) - 1;
             if (integer < minimum || integer > maximum) return RepresentationResult(TInteger.Zero, IeeeDecimalFlags.Invalid, context);
         }
-        var flags = exact && !remainder.IsZero ? IeeeDecimalFlags.Inexact : IeeeDecimalFlags.None;
+        var flags = exact && inexact ? IeeeDecimalFlags.Inexact : IeeeDecimalFlags.None;
         return RepresentationResult(TInteger.CreateChecked(integer), flags, context);
     }
 
@@ -99,6 +116,21 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
             return RepresentationResult(ConversionBinaryValue<TBinary>(encoding), part.Kind == DecimalKind.SignalingNaN ? IeeeDecimalFlags.Invalid : 0, context);
         }
         if (part.Coefficient.IsZero) return RepresentationResult(ConversionBinaryValue<TBinary>(sign), 0, context);
+        int decAdjusted = part.Exponent + Digits(part.Coefficient) - 1;
+        if (decAdjusted > 315)
+        {
+            bool toInfinity = context.Rounding is IeeeDecimalRounding.ToNearestEven or IeeeDecimalRounding.ToNearestAway ||
+                context.Rounding == IeeeDecimalRounding.TowardPositive && !part.Negative || context.Rounding == IeeeDecimalRounding.TowardNegative && part.Negative;
+            ulong encoding = sign | (toInfinity ? infinity : infinity - 1);
+            return RepresentationResult(ConversionBinaryValue<TBinary>(encoding), IeeeDecimalFlags.Overflow | IeeeDecimalFlags.Inexact, context);
+        }
+        if (decAdjusted < -335)
+        {
+            bool toMinSubnormal = context.Rounding == IeeeDecimalRounding.TowardPositive && !part.Negative ||
+                context.Rounding == IeeeDecimalRounding.TowardNegative && part.Negative;
+            ulong encoding = toMinSubnormal ? sign | 1UL : sign;
+            return RepresentationResult(ConversionBinaryValue<TBinary>(encoding), IeeeDecimalFlags.Underflow | IeeeDecimalFlags.Inexact, context);
+        }
         BigInteger numerator = part.Coefficient, denominator = BigInteger.One;
         if (part.Exponent >= 0) numerator *= Pow(part.Exponent); else denominator = Pow(-part.Exponent);
         int adjusted = (int)(numerator.GetBitLength() - denominator.GetBitLength());

@@ -4,7 +4,7 @@
 namespace SharpSafeNumerics;
 
 /// <summary>A signed Q32.32 value whose exact value is <see cref="RawValue"/> divided by 2^32. Default is zero.</summary>
-public readonly struct Fixed64 : IEquatable<Fixed64>
+public readonly struct Fixed64 : IEquatable<Fixed64>, IComparable<Fixed64>
 {
     /// <summary>The signed scaled integer representation; no floating-point conversion is performed.</summary>
     public long RawValue { get; }
@@ -17,6 +17,20 @@ public readonly struct Fixed64 : IEquatable<Fixed64>
     public override bool Equals(object? obj) => obj is Fixed64 other && Equals(other);
     /// <summary>Hash the exact scaled representation.</summary>
     public override int GetHashCode() => RawValue.GetHashCode();
+    /// <summary>Orders values by their exact scaled signed integer representation.</summary>
+    public int CompareTo(Fixed64 other) => RawValue.CompareTo(other.RawValue);
+    /// <summary>Tests exact equality.</summary>
+    public static bool operator ==(Fixed64 left, Fixed64 right) => left.RawValue == right.RawValue;
+    /// <summary>Tests exact inequality.</summary>
+    public static bool operator !=(Fixed64 left, Fixed64 right) => left.RawValue != right.RawValue;
+    /// <summary>Tests whether the left value is strictly less than the right value.</summary>
+    public static bool operator <(Fixed64 left, Fixed64 right) => left.RawValue < right.RawValue;
+    /// <summary>Tests whether the left value is strictly greater than the right value.</summary>
+    public static bool operator >(Fixed64 left, Fixed64 right) => left.RawValue > right.RawValue;
+    /// <summary>Tests whether the left value is less than or equal to the right value.</summary>
+    public static bool operator <=(Fixed64 left, Fixed64 right) => left.RawValue <= right.RawValue;
+    /// <summary>Tests whether the left value is greater than or equal to the right value.</summary>
+    public static bool operator >=(Fixed64 left, Fixed64 right) => left.RawValue >= right.RawValue;
 }
 
 /// <summary>Explicit policies for fractions discarded when quantizing to Q32.32.</summary>

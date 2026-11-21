@@ -103,6 +103,14 @@ public sealed class Fixed64Tests
         Assert.False(Fixed64.FromRaw(1).Equals(null));
         Assert.False(Fixed64.FromRaw(1).Equals((object)Fixed64.FromRaw(2)));
         Assert.Equal(1L.GetHashCode(), Fixed64.FromRaw(1).GetHashCode());
+        var lo = Fixed64.FromRaw(long.MinValue);
+        var zero = default(Fixed64);
+        var hi = Fixed64.FromRaw(long.MaxValue);
+        Assert.True(lo < zero && zero < hi && lo <= Fixed64.FromRaw(long.MinValue) && hi >= Fixed64.FromRaw(long.MaxValue));
+        Assert.True(lo <= zero && hi >= zero);
+        Assert.True(hi > zero && zero > lo && lo != hi && zero == Fixed64.FromRaw(0));
+        Assert.False(hi < lo || lo > hi || lo == hi || zero != default);
+        Assert.True(lo.CompareTo(zero) < 0 && hi.CompareTo(zero) > 0 && zero.CompareTo(default) == 0);
     }
 
     [Fact]

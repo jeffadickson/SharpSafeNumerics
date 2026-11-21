@@ -32,9 +32,22 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
             return operation is 1 ? Special(new(false, 1, 0), context) : operation == 4 ? Special(new(false, 5, -1), context) : Special(new(a.Negative, 0, 0), context);
         if (operation < 3)
         {
-            BigInteger numerator = a.Coefficient * 2, denominator = 1;
-            if (a.Exponent >= 0) numerator *= Pow(a.Exponent); else denominator = Pow(-a.Exponent);
-            var twice = BigInteger.DivRem(numerator, denominator, out var remainder);
+            if (a.Exponent >= 0)
+            {
+                // Any finite decimal with exponent >= 0 is an integer; exponent >= 1 is even.
+                bool oddInteger = a.Exponent == 0 && !a.Coefficient.IsEven;
+                if (operation == 0) return Special(new(a.Negative, 0, 0), context);
+                if (operation == 1) return Special(new(oddInteger, 1, 0), context);
+                return Special(new(a.Negative ^ oddInteger, 0, 0), context);
+            }
+            if (Digits(a.Coefficient) < -a.Exponent)
+            {
+                // |a| < 0.1 < 0.25: cannot lie on any integer, half-integer, or quarter-integer lattice,
+                // and is already reduced modulo 2.
+                return Certified(a, context, (m, x) => { var pair = m.SinCos(m.Multiply(x, m.Pi())); return operation == 0 ? pair.Sin : operation == 1 ? pair.Cos : m.Divide(pair.Sin, pair.Cos); });
+            }
+            BigInteger denominator = Pow(-a.Exponent);
+            var twice = BigInteger.DivRem(a.Coefficient * 2, denominator, out var remainder);
             if (remainder.IsZero)
             {
                 bool oddHalf = !twice.IsEven, oddInteger = !(twice / 2).IsEven;
@@ -45,11 +58,7 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
             if (operation == 2 && 2 * remainder == denominator)
                 return Special(new(a.Negative ^ !twice.IsEven, 1, 0), context);
             // Reduce modulo two exactly before any irrational multiplication.
-            // This also keeps large decimal arguments inexpensive and bounded.
-            // A nonnegative quantum makes the operand integral, which already
-            // returned through the exact lattice branch. Here its quantum is negative.
-            numerator = a.Coefficient; denominator = Pow(-a.Exponent);
-            numerator %= 2 * denominator;
+            BigInteger numerator = a.Coefficient % (2 * denominator);
             var reduced = new DecimalParts(a.Negative, numerator, a.Exponent);
             return Certified(reduced, context, (m, x) => { var pair = m.SinCos(m.Multiply(x, m.Pi())); return operation == 0 ? pair.Sin : operation == 1 ? pair.Cos : m.Divide(pair.Sin, pair.Cos); });
         }
@@ -82,11 +91,15 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
         {
             if (quarters == 0) return Special(new(a.Negative, 0, 0), context);
             if (scaled) return Round(quarters, 4, 0, a.Negative, 0, context);
-            return Certified(a, context, (m, _) => { var angle = m.Divide(m.Multiply(m.Pi(), quarters), 4); return a.Negative ? m.Negate(angle) : angle; });
+            return Certified(context, m => { var angle = m.Divide(m.Multiply(m.Pi(), quarters), 4); return a.Negative ? m.Negate(angle) : angle; });
         }
-        return Certified(a, context, (m, numerator) =>
+        // Cancel common decimal scale between y and x so extreme equal exponents do not inflate precision.
+        int commonExponent = Math.Max(a.Exponent, b.Exponent);
+        var scaledA = a with { Exponent = a.Exponent - commonExponent };
+        var scaledB = b with { Exponent = b.Exponent - commonExponent };
+        return Certified(context, m =>
         {
-            var angle = m.Atan(m.Divide(numerator, m.Decimal(b)));
+            var angle = m.Atan(m.Divide(m.Decimal(scaledA), m.Decimal(scaledB)));
             if (b.Negative) angle = a.Negative ? m.Subtract(angle, m.Pi()) : m.Add(angle, m.Pi());
             return scaled ? m.Divide(angle, m.Pi()) : angle;
         });
@@ -105,20 +118,16 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
         if (a.Kind == DecimalKind.Infinity) return Special(n < 0 ? new(negative, 0, 0) : new(negative, 0, 0, DecimalKind.Infinity), context);
         if (a.Coefficient.IsZero) return n < 0 ? Special(new(negative, 0, 0, DecimalKind.Infinity), context, IeeeDecimalFlags.DivisionByZero) : Round(0, 1, 0, negative, ClampPreferred((BigInteger)a.Exponent * n), context);
         if (T.Abs(value) == T.One) return Round(1, 1, 0, negative, ClampPreferred((BigInteger)a.Exponent * n), context);
-        long count = Math.Abs((long)n);
-        if (count <= 100000)
-        {
-            var power = BigInteger.Pow(a.Coefficient, (int)count); int exponent = checked(a.Exponent * (int)count);
-            return n > 0 ? Round(power, 1, exponent, negative, exponent, context) : Round(1, power, -exponent, negative, -exponent, context);
-        }
-        return Certified(a with { Negative = false }, context, (m, x) => { var result = m.Exp(m.Multiply(m.Log(x), n)); return negative ? m.Negate(result) : result; }, negative);
+        if (TryIntegerPowerFast(a, n, negative, context) is { } fastPower)
+            return fastPower;
+        var magnitude = a with { Negative = false };
+        return Certified(context, m => { var result = m.Exp(m.Multiply(m.LogDecimal(magnitude), n)); return negative ? m.Negate(result) : result; }, negative);
     }
     /// <summary>Computes exp(power*log(value)); unlike Pow, a negative base is always invalid.</summary>
     public static IeeeDecimalResult<T> PowR(T value, T power, IeeeDecimalContext context = default)
     {
         if (!Valid(context)) return IeeeDecimalResult<T>.Fail(ArithmeticError.OutOfRange);
         var a = IeeeDecimalCodec<T>.Decode(value); var b = IeeeDecimalCodec<T>.Decode(power);
-        if (value < T.Zero) return Invalid(context);
         if (NaN(a) || NaN(b)) return Propagate(context, a, b);
         if (value < T.Zero || T.IsZero(value) && T.IsZero(power) || T.IsInfinity(value) && T.IsZero(power) || value == T.One && T.IsInfinity(power)) return Invalid(context);
         if (T.IsZero(value)) value = IeeeDecimalCodec<T>.Encode(a with { Negative = false });
@@ -139,13 +148,9 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
         // Zero is handled below, so no negative-result path is reachable.
         var sum = new DecimalParts(false, coefficient, e);
         if (sum.Coefficient.IsZero || n == 0) return n == 0 ? Special(new(false, 1, 0), context) : n < 0 ? Special(new(false, 0, 0, DecimalKind.Infinity), context, IeeeDecimalFlags.DivisionByZero) : Round(0, 1, 0, false, ClampPreferred((BigInteger)e * n), context);
-        long count = Math.Abs((long)n);
         if (sum.Coefficient == Pow(-e)) return Round(1, 1, 0, false, ClampPreferred((BigInteger)e * n), context);
-        if (count <= 100000)
-        {
-            var power = BigInteger.Pow(sum.Coefficient, (int)count); int exponent = checked(e * (int)count);
-            return n > 0 ? Round(power, 1, exponent, false, exponent, context) : Round(1, power, -exponent, false, -exponent, context);
-        }
-        return Certified(sum, context, (m, x) => m.Exp(m.Multiply(m.Log(x), n)));
+        if (TryIntegerPowerFast(sum, n, false, context) is { } fastPower)
+            return fastPower;
+        return Certified(context, m => m.Exp(m.Multiply(m.LogDecimal(sum), n)));
     }
 }

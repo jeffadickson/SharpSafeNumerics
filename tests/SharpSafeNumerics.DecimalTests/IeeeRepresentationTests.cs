@@ -79,7 +79,43 @@ public sealed class IeeeRepresentationTests
         var trapped=IeeeDecimal<Decimal64>.RoundToIntegralExact(x,new(Traps:IeeeDecimalFlags.Inexact));
         Assert.False(trapped.IsSuccess);Assert.Equal(IeeeDecimalFlags.Inexact,trapped.Flags);Assert.False(trapped.TryGetValue(out var cleared));Assert.Equal(Decimal64.Zero,cleared);
         Span<char> shortBuffer=stackalloc char[1];Assert.False(IeeeDecimal<Decimal64>.Format(x,shortBuffer).IsSuccess);
-    }}
+    }
+
+    [Fact]
+    public void WarmSignOperationsAllocateZeroBytesAllFormats()
+    {
+        CheckZeroAllocSignOps(Decimal32.Parse("-12.5", null), Decimal32.One);
+        CheckZeroAllocSignOps(Decimal64.Parse("-12.5", null), Decimal64.One);
+        CheckZeroAllocSignOps(Decimal128.Parse("-12.5", null), Decimal128.One);
+    }
+
+    private static void CheckZeroAllocSignOps<T>(T value, T sign) where T : struct, IFloatingPointIeee754<T>
+    {
+        bool acc = false;
+        for (int i = 0; i < 1000; i++)
+        {
+            acc ^= IeeeDecimal<T>.Copy(value).IsSuccess;
+            acc ^= IeeeDecimal<T>.Negate(value).IsSuccess;
+            acc ^= IeeeDecimal<T>.Abs(value).IsSuccess;
+            acc ^= IeeeDecimal<T>.CopySign(value, sign).IsSuccess;
+            acc ^= IeeeDecimal<T>.IsSignMinus(value).Value;
+            acc ^= IeeeDecimal<T>.Radix().Value == 10;
+        }
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10000; i++)
+        {
+            var c = IeeeDecimal<T>.Copy(value);
+            var n = IeeeDecimal<T>.Negate(c.Value);
+            var a = IeeeDecimal<T>.Abs(n.Value);
+            var cs = IeeeDecimal<T>.CopySign(a.Value, sign);
+            acc ^= IeeeDecimal<T>.IsSignMinus(cs.Value).Value;
+            acc ^= IeeeDecimal<T>.Radix().Value == 10;
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        GC.KeepAlive(acc);
+        Assert.Equal(0, allocated);
+    }
+}
 
 
 

@@ -76,14 +76,14 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
             if (function is Function.Sinh or Function.Asinh) return Special(a, context);
             if (function == Function.Cosh) return Special(a with { Negative = false }, context);
             if (function == Function.Tanh) return Special(new(a.Negative, 1, 0), context);
-            if (function == Function.Atan) return Certified(a, context, (m, _) => a.Negative ? m.Negate(m.Divide(m.Pi(), 2)) : m.Divide(m.Pi(), 2));
+            if (function == Function.Atan) return Certified(context, m => a.Negative ? m.Negate(m.Divide(m.Pi(), 2)) : m.Divide(m.Pi(), 2));
             return Invalid(context);
         }
         if (a.Coefficient.IsZero)
         {
             if (logarithm) return Special(new(true, 0, 0, DecimalKind.Infinity), context, IeeeDecimalFlags.DivisionByZero);
             if (function == Function.Acosh) return Invalid(context);
-            if (function == Function.Acos) return Certified(a, context, (m, _) => m.Divide(m.Pi(), 2));
+            if (function == Function.Acos) return Certified(context, m => m.Divide(m.Pi(), 2));
             if (function is Function.Exp or Function.Exp2 or Function.Exp10 or Function.Cos or Function.Cosh) return Special(new(false, 1, 0), context);
             return Special(new(a.Negative, 0, 0), context);
         }
@@ -98,7 +98,8 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
         if (logarithm && value == T.One || function is Function.Acos or Function.Acosh && value == T.One) return Special(new(false, 0, 0), context);
         if (function == Function.Log10 && ExactDecimalPower(a, out int decimalPower)) return Round(BigInteger.Abs(decimalPower), 1, 0, decimalPower < 0, 0, context);
         if (function == Function.Log2 && ExactBinaryPower(a, out int binaryPower)) return Round(BigInteger.Abs(binaryPower), 1, 0, binaryPower < 0, 0, context);
-        if (logarithmP1)
+        if (function is Function.Log2P1 or Function.Log10P1 &&
+            (a.Negative || a.Exponent + Digits(a.Coefficient) - 1 >= 0))
         {
             int e = Math.Min(a.Exponent, 0);
             var coefficient = (a.Negative ? -a.Coefficient : a.Coefficient) * BigInteger.Pow(10, a.Exponent - e) + BigInteger.Pow(10, -e);
@@ -139,7 +140,17 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
             var result = NearMinusOne(mirrored with { Traps = 0 });
             return Finish(a.Negative ? result.Value : -result.Value, result.Flags, context);
         }
-        return Certified(a, context, (m, x) => Evaluate(m, x, function));
+        if (logarithm)
+        {
+            return Certified(context, m => function switch
+            {
+                Function.Log => m.LogDecimal(a),
+                Function.Log2 => m.Divide(m.LogDecimal(a), m.Log(m.Integer(2))),
+                _ => m.Divide(m.LogDecimal(a), m.Log(m.Integer(10)))
+            });
+        }
+        int trigExtra = function is Function.Sin or Function.Cos or Function.Tan && a.Exponent > 0 ? a.Exponent : -1;
+        return Certified(a, context, (m, x) => Evaluate(m, x, function), extraDigits: trigExtra);
     }
     private static IeeeDecimalResult<T> NearMinusOne(IeeeDecimalContext context)
     {
@@ -187,16 +198,24 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
         if (x.Lower == -m.Scale && x.Upper == -m.Scale) return m.Negate(m.Divide(m.Pi(), 2));
         return m.Atan(m.Divide(x, m.Sqrt(m.Subtract(m.One, m.Multiply(x, x)))));
     }
-    private static IeeeDecimalResult<T> Certified(DecimalParts argument, IeeeDecimalContext context, Func<DecimalIntervalMath, DecimalIntervalMath.Interval, DecimalIntervalMath.Interval> evaluate, bool negativeResult = false)
+    private const int MaximumCertifiedDigits = 131_072;
+    private static IeeeDecimalResult<T> Certified(DecimalParts argument, IeeeDecimalContext context, Func<DecimalIntervalMath, DecimalIntervalMath.Interval, DecimalIntervalMath.Interval> evaluate, bool negativeResult = false, int extraDigits = -1)
     {
-        int digits = IeeeDecimalCodec<T>.Precision + 32 + Math.Abs(argument.Exponent);
+        int extra = extraDigits >= 0
+            ? extraDigits
+            : argument.Kind == DecimalKind.Finite && argument.Exponent < 0 ? Math.Min(-argument.Exponent, 128) : 0;
+        return Certified(context, m => evaluate(m, argument.Kind == DecimalKind.Finite ? m.Decimal(argument) : m.Zero), negativeResult, extra);
+    }
+    private static IeeeDecimalResult<T> Certified(IeeeDecimalContext context, Func<DecimalIntervalMath, DecimalIntervalMath.Interval> evaluate, bool negativeResult = false, int extraDigits = 0)
+    {
+        int digits = IeeeDecimalCodec<T>.Precision + 32 + extraDigits;
         var untrapped = context with { Traps = IeeeDecimalFlags.None };
-        while (true)
+        while (digits <= MaximumCertifiedDigits)
         {
             var m = new DecimalIntervalMath(digits);
             try
             {
-                var interval = evaluate(m, argument.Kind == DecimalKind.Finite ? m.Decimal(argument) : m.Zero);
+                var interval = evaluate(m);
                 var low = Round(BigInteger.Abs(interval.Lower), m.Scale, 0, interval.Lower.Sign < 0, IeeeDecimalCodec<T>.MinExponent, untrapped);
                 var high = Round(BigInteger.Abs(interval.Upper), m.Scale, 0, interval.Upper.Sign < 0, IeeeDecimalCodec<T>.MinExponent, untrapped);
                 if (IeeeDecimalCodec<T>.Decode(low.Value) == IeeeDecimalCodec<T>.Decode(high.Value))
@@ -208,7 +227,12 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
                     BigInteger smallest = interval.Lower.Sign >= 0 ? interval.Lower : interval.Upper.Sign <= 0 ? -interval.Upper : 0;
                     BigInteger largest = BigInteger.Max(BigInteger.Abs(interval.Lower), BigInteger.Abs(interval.Upper));
                     bool tiny = largest * normalScale < m.Scale;
-                    if (!tiny && smallest * normalScale < m.Scale) { digits = checked(digits * 2); continue; }
+                    if (!tiny && smallest * normalScale < m.Scale)
+                    {
+                        if (digits >= MaximumCertifiedDigits) break;
+                        digits = Math.Min(digits * 2, MaximumCertifiedDigits);
+                        continue;
+                    }
                     var flags = ((low.Flags | high.Flags) & ~IeeeDecimalFlags.Underflow) | IeeeDecimalFlags.Inexact;
                     if (tiny) flags |= IeeeDecimalFlags.Underflow;
                     return Finish(low.Value, flags, context);
@@ -219,8 +243,10 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
             {
                 return Round(1, 1, range.Overflow ? IeeeDecimalCodec<T>.MaxExponent + 100 : IeeeDecimalCodec<T>.MinExponent - 100, negativeResult, 0, context);
             }
-            digits = checked(digits * 2);
+            if (digits >= MaximumCertifiedDigits) break;
+            digits = Math.Min(digits * 2, MaximumCertifiedDigits);
         }
+        return IeeeDecimalResult<T>.Fail(ArithmeticError.Inexact);
     }
     private static bool TryInteger(DecimalParts p, out BigInteger integer)
     {
@@ -275,12 +301,8 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
             return Special(overflow ? new(false, 0, 0, DecimalKind.Infinity) : new(false, 0, 0), context);
         }
         if (a.Negative && !integral) return Invalid(context);
-        if (integral && BigInteger.Abs(n) <= 100000)
-        {
-            int count = (int)BigInteger.Abs(n); var numerator = BigInteger.Pow(a.Coefficient, count);
-            return n.Sign >= 0 ? Round(numerator, 1, checked(a.Exponent * count), negative, checked(a.Exponent * count), context)
-                : Round(1, numerator, checked(-a.Exponent * count), negative, checked(-a.Exponent * count), context);
-        }
+        if (integral && TryIntegerPowerFast(a, n, negative, context) is { } fastPower)
+            return fastPower;
         if (!integral)
         {
             // A finite decimal C*10^q with q>=0 is integral, so the nonintegral
@@ -301,7 +323,51 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
                 }
             }
         }
-        return Certified(a with { Negative = false }, context, (m, x) => { var z = m.Exp(m.Multiply(m.Log(x), m.Decimal(b))); return negative ? m.Negate(z) : z; }, negative);
+        var magnitude = a with { Negative = false };
+        return Certified(context, m => { var z = m.Exp(m.Multiply(m.LogDecimal(magnitude), m.Decimal(b))); return negative ? m.Negate(z) : z; }, negative, b.Exponent < 0 ? Math.Min(-b.Exponent, 128) : 0);
+    }
+    private static IeeeDecimalResult<T>? TryIntegerPowerFast(DecimalParts a, BigInteger n, bool negative, IeeeDecimalContext context)
+    {
+        BigInteger coeff = a.Coefficient;
+        int strippedExp = a.Exponent;
+        while (coeff > 1 && coeff % 10 == 0) { coeff /= 10; strippedExp++; }
+        int preferred = ClampPreferred((BigInteger)a.Exponent * n);
+        if (coeff.IsOne)
+        {
+            BigInteger exactExp = (BigInteger)strippedExp * n;
+            int bounded = (int)BigInteger.Clamp(exactExp, IeeeDecimalCodec<T>.MinExponent - 100, IeeeDecimalCodec<T>.MaxExponent + 100);
+            return Round(1, 1, bounded, negative, preferred, context);
+        }
+        int aHigh = strippedExp + Digits(coeff) - 1;
+        int maxLimit = IeeeDecimalCodec<T>.MaxExponent + IeeeDecimalCodec<T>.Precision + 1;
+        int minLimit = IeeeDecimalCodec<T>.MinExponent - 2;
+        if (n.Sign > 0)
+        {
+            if ((BigInteger)aHigh * n > maxLimit)
+                return Round(1, 1, IeeeDecimalCodec<T>.MaxExponent + 100, negative, 0, context);
+            if ((BigInteger)(aHigh + 1) * n < minLimit)
+                return Round(1, 1, IeeeDecimalCodec<T>.MinExponent - 100, negative, 0, context);
+        }
+        else if (n.Sign < 0)
+        {
+            BigInteger absN = -n;
+            if (-(BigInteger)(aHigh + 1) * absN > maxLimit)
+                return Round(1, 1, IeeeDecimalCodec<T>.MaxExponent + 100, negative, 0, context);
+            if (-(BigInteger)aHigh * absN < minLimit)
+                return Round(1, 1, IeeeDecimalCodec<T>.MinExponent - 100, negative, 0, context);
+        }
+        // After stripping trailing zeros, any coeff >= 2 raised to |n| > 128 has > 34 significant
+        // digits and cannot be exact in Decimal32/64/128; bound exact BigInteger.Pow accordingly.
+        if (BigInteger.Abs(n) <= 128)
+        {
+            int count = (int)BigInteger.Abs(n);
+            var power = BigInteger.Pow(coeff, count);
+            int exponent = checked(strippedExp * count);
+            return n.Sign >= 0
+                ? Round(power, 1, exponent, negative, preferred, context)
+                : Round(1, power, -exponent, negative, preferred, context);
+        }
+        return null;
     }
     /// <summary>Computes an integer-index real root; negative indices request its reciprocal.</summary>
     public static IeeeDecimalResult<T> RootN(T value, int n, IeeeDecimalContext context = default)
@@ -332,7 +398,8 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
             if (BigInteger.Pow(root, (int)degree) == coefficient)
                 return n > 0 ? Round(root, 1, (int)(exponent / degree), negative, (int)(exponent / degree), context) : Round(1, root, (int)(-exponent / degree), negative, (int)(-exponent / degree), context);
         }
-        return Certified(a with { Negative = false }, context, (m, x) => { var z = m.Exp(m.Divide(m.Log(x), n)); return negative ? m.Negate(z) : z; }, negative);
+        var magnitude = a with { Negative = false };
+        return Certified(context, m => { var z = m.Exp(m.Divide(m.LogDecimal(magnitude), n)); return negative ? m.Negate(z) : z; }, negative);
     }
     private static BigInteger NthRootFloor(BigInteger value, int n)
     {
@@ -359,6 +426,16 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
         if (a.Kind == DecimalKind.SignalingNaN || b.Kind == DecimalKind.SignalingNaN) return Propagate(context, a, b);
         if (a.Kind == DecimalKind.Infinity || b.Kind == DecimalKind.Infinity) return Special(new(false, 0, 0, DecimalKind.Infinity), context);
         if (NaN(a) || NaN(b)) return Propagate(context, a, b);
+        if (a.Coefficient.IsZero || b.Coefficient.IsZero)
+            return AlignAndAdd(false, a.Coefficient, a.Exponent, false, b.Coefficient, b.Exponent, context);
+        int aHigh = a.Exponent + Digits(a.Coefficient) - 1;
+        int bHigh = b.Exponent + Digits(b.Coefficient) - 1;
+        if (bHigh > aHigh) { (a, b) = (b, a); (aHigh, bHigh) = (bHigh, aHigh); }
+        if (aHigh - bHigh > IeeeDecimalCodec<T>.Precision + 3)
+        {
+            int cutoff = Math.Min(a.Exponent, Math.Max(IeeeDecimalCodec<T>.MinExponent, aHigh - IeeeDecimalCodec<T>.Precision + 1) - 3);
+            return AlignAndAdd(false, a.Coefficient, a.Exponent, false, BigInteger.One, cutoff - 1, context);
+        }
         int exponent = Math.Min(a.Exponent, b.Exponent);
         BigInteger left = a.Coefficient * Pow(a.Exponent - exponent), right = b.Coefficient * Pow(b.Exponent - exponent);
         var sum = left * left + right * right;

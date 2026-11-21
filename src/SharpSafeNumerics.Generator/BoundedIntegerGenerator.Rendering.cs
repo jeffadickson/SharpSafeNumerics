@@ -18,6 +18,7 @@ public sealed partial class BoundedIntegerGenerator
         string self = "global::" + (model.Namespace.Length == 0 ? "" : model.Namespace + ".") + model.Name;
         string access = model.IsPublic ? "public" : "internal";
         string readOnly = model.IsReadOnly ? "readonly " : string.Empty;
+        string memberReadOnly = model.IsReadOnly ? string.Empty : "readonly ";
         string storage = model.Storage.Type;
         string result = $"global::SharpSafeNumerics.NumericResult<{self}>";
         bool zeroValid = model.Options.DefaultPolicy == nameof(DefaultOption.ZeroValid);
@@ -34,7 +35,7 @@ public sealed partial class BoundedIntegerGenerator
             ? FixedStorageName(model.Storage.Width, model.Storage.IsSigned)
             : storage;
         string textValue = storage == textStorage ? "__ssnValue" : $"({textStorage})__ssnValue";
-        string binaryCodec = RenderBinaryCodec(model, self);
+        string binaryCodec = RenderBinaryCodec(model, self, memberReadOnly);
         string arithmeticAdmission = RenderArithmeticAdmission(model, result);
 
         return $$"""
@@ -42,7 +43,7 @@ public sealed partial class BoundedIntegerGenerator
 #nullable enable
 {{ns}}/// <summary>An integer constrained to its declared inclusive range.</summary>
 [global::System.Diagnostics.DebuggerDisplay("{ToString(),nq}")]
-{{access}} {{readOnly}}partial struct {{model.Name}} : global::System.IEquatable<{{self}}>, global::System.IComparable<{{self}}>
+{{access}} {{readOnly}}partial struct {{model.Name}} : global::System.IEquatable<{{self}}>, global::System.IComparable<{{self}}>, global::System.ISpanFormattable, global::System.ISpanParsable<{{self}}>
 {
     {{GeneratedMember}}
     private readonly {{storage}} __ssnValue;{{validityField}}
@@ -75,15 +76,15 @@ public sealed partial class BoundedIntegerGenerator
     public const string? Unit = {{unit}};
 
     /// <summary>Whether this value belongs to the domain.</summary>
-    public bool IsValid => {{validExpression}};
+    public {{memberReadOnly}}bool IsValid => {{validExpression}};
 
     /// <summary>The underlying storage value.</summary>
     /// <exception cref="global::System.InvalidOperationException">This value is invalid.</exception>
     {{GeneratedMember}}
-    public {{storage}} Value => {{valueExpression}};
+    public {{memberReadOnly}}{{storage}} Value => {{valueExpression}};
 
     /// <summary>Reads a valid value. On failure the caller receives zero.</summary>
-    public bool TryGetValue(out {{storage}} value)
+    public {{memberReadOnly}}bool TryGetValue(out {{storage}} value)
     {
         bool receiverIsValid = IsValid;
         value = receiverIsValid ? __ssnValue : default;
@@ -112,7 +113,7 @@ public sealed partial class BoundedIntegerGenerator
     }
 
     /// <summary>Converts a valid value exactly to another built-in integer.</summary>
-    public {{ArithmeticError}} TryConvertTo<TTo>(out TTo value)
+    public {{memberReadOnly}}{{ArithmeticError}} TryConvertTo<TTo>(out TTo value)
         where TTo : struct, global::System.Numerics.IBinaryInteger<TTo>
     {
         if (IsValid)
@@ -136,7 +137,7 @@ public sealed partial class BoundedIntegerGenerator
     public static explicit operator {{storage}}({{self}} value) => value.Value;
 
     /// <summary>Adds a delta, rejecting primitive overflow and results outside the domain.</summary>
-    public {{ArithmeticError}} TryAdd({{storage}} delta, out {{self}} value)
+    public {{memberReadOnly}}{{ArithmeticError}} TryAdd({{storage}} delta, out {{self}} value)
     {
         // The out destination may be the receiver variable. Capture the input first.
         bool receiverIsValid = IsValid;
@@ -150,7 +151,7 @@ public sealed partial class BoundedIntegerGenerator
     }
 
     /// <summary>Subtracts a delta, rejecting primitive overflow and results outside the domain.</summary>
-    public {{ArithmeticError}} TrySubtract({{storage}} delta, out {{self}} value)
+    public {{memberReadOnly}}{{ArithmeticError}} TrySubtract({{storage}} delta, out {{self}} value)
     {
         // The out destination may be the receiver variable. Capture the input first.
         bool receiverIsValid = IsValid;
@@ -166,13 +167,13 @@ public sealed partial class BoundedIntegerGenerator
     /// <summary>Adds a delta according to the declared overflow policy.</summary>
     /// <exception cref="global::System.OverflowException">Throw is configured and the result overflows or leaves the domain.</exception>
     {{GeneratedMember}}
-    public {{result}} Add({{storage}} delta) =>
+    public {{memberReadOnly}}{{result}} Add({{storage}} delta) =>
         IsValid ? __ssnAdmitArithmetic({{SafeInteger}}.Add(__ssnValue, delta, OverflowPolicy)) : default;
 
     /// <summary>Subtracts a delta according to the declared overflow policy.</summary>
     /// <exception cref="global::System.OverflowException">Throw is configured and the result overflows or leaves the domain.</exception>
     {{GeneratedMember}}
-    public {{result}} Subtract({{storage}} delta) =>
+    public {{memberReadOnly}}{{result}} Subtract({{storage}} delta) =>
         IsValid ? __ssnAdmitArithmetic({{SafeInteger}}.Subtract(__ssnValue, delta, OverflowPolicy)) : default;
 
 {{arithmeticAdmission}}
@@ -192,7 +193,7 @@ public sealed partial class BoundedIntegerGenerator
 
     /// <summary>Formats a valid value using the configured invariant convention.</summary>
     /// <remarks>The destination span and output count must occupy distinct storage.</remarks>
-    public bool TryFormat(global::System.Span<char> destination, out int charsWritten)
+    public {{memberReadOnly}}bool TryFormat(global::System.Span<char> destination, out int charsWritten)
     {
         if (!IsValid)
         {
@@ -205,24 +206,74 @@ public sealed partial class BoundedIntegerGenerator
         return rawValue.TryFormat(destination, out charsWritten, "{{format}}", {{InvariantCulture}});
     }
 
+    {{GeneratedMember}}
+    {{memberReadOnly}}bool global::System.ISpanFormattable.TryFormat(global::System.Span<char> destination, out int charsWritten,
+        global::System.ReadOnlySpan<char> format, global::System.IFormatProvider? provider)
+    {
+        if (IsValid)
+            return TryFormat(destination, out charsWritten);
+
+        // Interpolated string handlers retry with larger buffers until TryFormat returns true;
+        // emit the "<invalid>" sentinel rather than returning false unconditionally.
+        var sentinel = global::System.MemoryExtensions.AsSpan("<invalid>");
+        if (sentinel.TryCopyTo(destination))
+        {
+            charsWritten = sentinel.Length;
+            return true;
+        }
+        charsWritten = 0;
+        return false;
+    }
+
+    {{GeneratedMember}}
+    {{memberReadOnly}}string global::System.IFormattable.ToString(string? format, global::System.IFormatProvider? formatProvider) => ToString();
+
+    {{GeneratedMember}}
+    static {{self}} global::System.ISpanParsable<{{self}}>.Parse(global::System.ReadOnlySpan<char> s, global::System.IFormatProvider? provider) =>
+        TryParse(s, out var result) ? result : throw new global::System.FormatException("Input is not a valid bounded integer.");
+
+    {{GeneratedMember}}
+    static bool global::System.ISpanParsable<{{self}}>.TryParse(global::System.ReadOnlySpan<char> s, global::System.IFormatProvider? provider, out {{self}} result) =>
+        TryParse(s, out result);
+
+    {{GeneratedMember}}
+    static {{self}} global::System.IParsable<{{self}}>.Parse(string s, global::System.IFormatProvider? provider)
+    {
+        global::System.ArgumentNullException.ThrowIfNull(s);
+        return TryParse(global::System.MemoryExtensions.AsSpan(s), out var result)
+            ? result
+            : throw new global::System.FormatException("Input is not a valid bounded integer.");
+    }
+
+    {{GeneratedMember}}
+    static bool global::System.IParsable<{{self}}>.TryParse(string? s, global::System.IFormatProvider? provider, out {{self}} result)
+    {
+        if (s is null)
+        {
+            result = default;
+            return false;
+        }
+        return TryParse(global::System.MemoryExtensions.AsSpan(s), out result);
+    }
+
 {{binaryCodec}}
 
     /// <summary>Formats a valid value using the configured invariant convention.</summary>
-    public override string ToString() =>
+    public {{memberReadOnly}}override string ToString() =>
         IsValid ? ({{textValue}}).ToString("{{format}}", {{InvariantCulture}}) : "<invalid>";
 
     /// <summary>Compares validity and numeric value. Two invalid values are equal.</summary>
-    public bool Equals({{self}} other) => IsValid == other.IsValid && __ssnValue == other.__ssnValue;
+    public {{memberReadOnly}}bool Equals({{self}} other) => IsValid == other.IsValid && (!IsValid || __ssnValue == other.__ssnValue);
 
     /// <inheritdoc/>
-    public override bool Equals(object? obj) => obj is {{self}} other && Equals(other);
+    public {{memberReadOnly}}override bool Equals(object? obj) => obj is {{self}} other && Equals(other);
 
     /// <inheritdoc/>
-    public override int GetHashCode() => IsValid ? __ssnValue.GetHashCode() : 0;
+    public {{memberReadOnly}}override int GetHashCode() => IsValid ? __ssnValue.GetHashCode() : 0;
 
     /// <summary>Orders invalid values before valid values, then orders by numeric value.</summary>
-    public int CompareTo({{self}} other) =>
-        IsValid != other.IsValid ? (IsValid ? 1 : -1) : __ssnValue.CompareTo(other.__ssnValue);
+    public {{memberReadOnly}}int CompareTo({{self}} other) =>
+        IsValid != other.IsValid ? (IsValid ? 1 : -1) : (!IsValid ? 0 : __ssnValue.CompareTo(other.__ssnValue));
 
     /// <summary>Tests value equality.</summary>
     public static bool operator ==({{self}} left, {{self}} right) => left.Equals(right);
@@ -287,7 +338,7 @@ public sealed partial class BoundedIntegerGenerator
         };
     }
 
-    private static string RenderBinaryCodec(DomainModel model, string self)
+    private static string RenderBinaryCodec(DomainModel model, string self, string memberReadOnly)
     {
         int width = model.BinaryWidth;
         bool signed = model.Storage.IsSigned;
@@ -334,7 +385,7 @@ public sealed partial class BoundedIntegerGenerator
 
     /// <summary>Writes a valid value into the first SerializationWidth bytes of the destination.</summary>
     /// <remarks>The destination span and output count must occupy distinct storage.</remarks>
-    public bool TryWrite(global::System.Span<byte> destination, out int bytesWritten)
+    public {{memberReadOnly}}bool TryWrite(global::System.Span<byte> destination, out int bytesWritten)
     {
         if (!IsValid || destination.Length < SerializationWidth)
         {

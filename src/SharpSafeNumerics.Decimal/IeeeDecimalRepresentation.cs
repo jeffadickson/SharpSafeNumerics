@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 namespace SharpSafeNumerics;
 
@@ -29,16 +30,32 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
     private static IeeeDecimalResult<T> SetSign(T value, bool negative, IeeeDecimalContext context)
     {
         if (!RepresentationValid(context)) return RepresentationFailure<T>();
-        int width = typeof(T) == typeof(Decimal32) ? 32 : typeof(T) == typeof(Decimal64) ? 64 : 128;
-        BigInteger sign = BigInteger.One << (width - 1), bits = EncodeBinary(value).Value;
-        return DecodeBinary(negative ? bits | sign : bits & ~sign, context);
+        if (typeof(T) == typeof(Decimal32))
+        {
+            uint bits = Decimal32.EncodeBinary(Unsafe.As<T, Decimal32>(ref value));
+            bits = negative ? bits | (1u << 31) : bits & ~(1u << 31);
+            var result = Decimal32.DecodeBinary(bits);
+            return Finish(Unsafe.As<Decimal32, T>(ref result), 0, context);
+        }
+        if (typeof(T) == typeof(Decimal64))
+        {
+            ulong bits = Decimal64.EncodeBinary(Unsafe.As<T, Decimal64>(ref value));
+            bits = negative ? bits | (1UL << 63) : bits & ~(1UL << 63);
+            var result = Decimal64.DecodeBinary(bits);
+            return Finish(Unsafe.As<Decimal64, T>(ref result), 0, context);
+        }
+        UInt128 bits128 = Decimal128.EncodeBinary(Unsafe.As<T, Decimal128>(ref value));
+        UInt128 sign128 = UInt128.One << 127;
+        bits128 = negative ? bits128 | sign128 : bits128 & ~sign128;
+        var result128 = Decimal128.DecodeBinary(bits128);
+        return Finish(Unsafe.As<Decimal128, T>(ref result128), 0, context);
     }
     /// <summary>Tests whether the BID carrier representation is canonical; never signals.</summary>
     public static IeeeDecimalResult<bool> IsCanonical(T value, IeeeDecimalContext context = default)
     {
         if (!RepresentationValid(context)) return RepresentationFailure<bool>();
         var canonical = IeeeDecimalCodec<T>.Encode(IeeeDecimalCodec<T>.Decode(value));
-        return RepresentationResult(EncodeBinary(value).Value == EncodeBinary(canonical).Value, 0, context);
+        return RepresentationResult(EncodeRaw(value, false) == EncodeRaw(canonical, false), 0, context);
     }
 
     /// <summary>Returns whether the representation is a signaling NaN; never signals.</summary>
@@ -138,7 +155,7 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
     {
         if (!RepresentationValid(context)) return RepresentationFailure<T>(); var p = IeeeDecimalCodec<T>.Decode(value);
         if (p.Kind != DecimalKind.Finite) return AdjacentSpecial(value, context);
-        if (p.Exponent >= 0) return Finish(value, 0, context);
+        if (p.Exponent >= 0) return Finish(IeeeDecimalCodec<T>.Encode(p), 0, context);
         var divisor = BigInteger.Pow(10, -p.Exponent); var q = BigInteger.DivRem(p.Coefficient, divisor, out var remainder);
         bool increment = context.Rounding switch
         {
@@ -197,11 +214,18 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
     public static IeeeDecimalResult<BigInteger> EncodeBinary(T value, IeeeDecimalContext context = default) => EncodeInterchange(value, false, context);
     /// <summary>Returns the unsigned densely-packed decimal interchange encoding.</summary>
     public static IeeeDecimalResult<BigInteger> EncodeDecimal(T value, IeeeDecimalContext context = default) => EncodeInterchange(value, true, context);
+    private static UInt128 EncodeRaw(T value, bool dpd)
+    {
+        if (typeof(T) == typeof(Decimal32))
+            return dpd ? Decimal32.EncodeDecimal(Unsafe.As<T, Decimal32>(ref value)) : Decimal32.EncodeBinary(Unsafe.As<T, Decimal32>(ref value));
+        if (typeof(T) == typeof(Decimal64))
+            return dpd ? Decimal64.EncodeDecimal(Unsafe.As<T, Decimal64>(ref value)) : Decimal64.EncodeBinary(Unsafe.As<T, Decimal64>(ref value));
+        return dpd ? Decimal128.EncodeDecimal(Unsafe.As<T, Decimal128>(ref value)) : Decimal128.EncodeBinary(Unsafe.As<T, Decimal128>(ref value));
+    }
     private static IeeeDecimalResult<BigInteger> EncodeInterchange(T value, bool dpd, IeeeDecimalContext context)
     {
         if (!RepresentationValid(context)) return RepresentationFailure<BigInteger>();
-        BigInteger raw = typeof(T) == typeof(Decimal32) ? dpd ? Decimal32.EncodeDecimal((Decimal32)(object)value) : Decimal32.EncodeBinary((Decimal32)(object)value) : typeof(T) == typeof(Decimal64) ? dpd ? Decimal64.EncodeDecimal((Decimal64)(object)value) : Decimal64.EncodeBinary((Decimal64)(object)value) : dpd ? (BigInteger)Decimal128.EncodeDecimal((Decimal128)(object)value) : (BigInteger)Decimal128.EncodeBinary((Decimal128)(object)value);
-        return RepresentationResult(raw, 0, context);
+        return RepresentationResult((BigInteger)EncodeRaw(value, dpd), 0, context);
     }
     /// <summary>Decodes an unsigned binary-integer decimal encoding, preserving special values.</summary>
     public static IeeeDecimalResult<T> DecodeBinary(BigInteger encoding, IeeeDecimalContext context = default) => DecodeInterchange(encoding, false, context);
@@ -209,10 +233,21 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
     public static IeeeDecimalResult<T> DecodeDecimal(BigInteger encoding, IeeeDecimalContext context = default) => DecodeInterchange(encoding, true, context);
     private static IeeeDecimalResult<T> DecodeInterchange(BigInteger encoding, bool dpd, IeeeDecimalContext context)
     {
-        if (!RepresentationValid(context)) return RepresentationFailure<T>(); int bits = typeof(T) == typeof(Decimal32) ? 32 : typeof(T) == typeof(Decimal64) ? 64 : 128;
+        if (!RepresentationValid(context)) return RepresentationFailure<T>();
+        int bits = typeof(T) == typeof(Decimal32) ? 32 : typeof(T) == typeof(Decimal64) ? 64 : 128;
         if (encoding < 0 || encoding >= BigInteger.One << bits) return RepresentationFailure<T>();
-        T result = typeof(T) == typeof(Decimal32) ? (T)(object)(dpd ? Decimal32.DecodeDecimal((uint)encoding) : Decimal32.DecodeBinary((uint)encoding)) : typeof(T) == typeof(Decimal64) ? (T)(object)(dpd ? Decimal64.DecodeDecimal((ulong)encoding) : Decimal64.DecodeBinary((ulong)encoding)) : (T)(object)(dpd ? Decimal128.DecodeDecimal((UInt128)encoding) : Decimal128.DecodeBinary((UInt128)encoding));
-        return Finish(result, 0, context);
+        if (typeof(T) == typeof(Decimal32))
+        {
+            var result32 = dpd ? Decimal32.DecodeDecimal((uint)encoding) : Decimal32.DecodeBinary((uint)encoding);
+            return Finish(Unsafe.As<Decimal32, T>(ref result32), 0, context);
+        }
+        if (typeof(T) == typeof(Decimal64))
+        {
+            var result64 = dpd ? Decimal64.DecodeDecimal((ulong)encoding) : Decimal64.DecodeBinary((ulong)encoding);
+            return Finish(Unsafe.As<Decimal64, T>(ref result64), 0, context);
+        }
+        var result128 = dpd ? Decimal128.DecodeDecimal((UInt128)encoding) : Decimal128.DecodeBinary((UInt128)encoding);
+        return Finish(Unsafe.As<Decimal128, T>(ref result128), 0, context);
     }
     /// <summary>Parses invariant decimal syntax, Infinity, NaN or sNaN with optional diagnostic digits, rounding once under the context. Whitespace and grouping are rejected.</summary>
     public static IeeeDecimalResult<T> Parse(ReadOnlySpan<char> text, IeeeDecimalContext context = default)

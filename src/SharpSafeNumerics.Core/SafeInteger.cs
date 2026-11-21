@@ -117,7 +117,7 @@ public static partial class SafeInteger
         ValidatePolicy(policy);
         var error = TryAdd(left, right, out T value);
         if (error == ArithmeticError.None) return NumericResult<T>.Ok(value);
-        return Resolve(left, right, error, policy, static (a, b) => unchecked(a + b));
+        return Resolve(left, right, error, policy, BinaryOp.Add);
     }
 
     /// <summary>Subtract using an explicitly selected overflow policy.</summary>
@@ -127,7 +127,7 @@ public static partial class SafeInteger
         ValidatePolicy(policy);
         var error = TrySubtract(left, right, out T value);
         if (error == ArithmeticError.None) return NumericResult<T>.Ok(value);
-        return Resolve(left, right, error, policy, static (a, b) => unchecked(a - b));
+        return Resolve(left, right, error, policy, BinaryOp.Subtract);
     }
 
     /// <summary>Multiply using an explicitly selected overflow policy.</summary>
@@ -137,8 +137,10 @@ public static partial class SafeInteger
         ValidatePolicy(policy);
         var error = TryMultiply(left, right, out T value);
         if (error == ArithmeticError.None) return NumericResult<T>.Ok(value);
-        return Resolve(left, right, error, policy, static (a, b) => unchecked(a * b));
+        return Resolve(left, right, error, policy, BinaryOp.Multiply);
     }
+
+    private enum BinaryOp : byte { Add, Subtract, Multiply }
 
     // Policies are byte-backed and contiguous from Reject through Throw. Validate
     // before the fast success return so caller contract errors are operand-independent.
@@ -149,13 +151,18 @@ public static partial class SafeInteger
     }
 
     private static NumericResult<T> Resolve<T>(T left, T right, ArithmeticError error,
-        ArithmeticPolicy policy, Func<T, T, T> wrap)
+        ArithmeticPolicy policy, BinaryOp operation)
         where T : struct, IBinaryInteger<T>, IMinMaxValue<T>
         => policy switch
         {
             ArithmeticPolicy.Reject => NumericResult<T>.Fail(error),
             ArithmeticPolicy.Saturate => NumericResult<T>.Ok(error == ArithmeticError.Overflow ? T.MaxValue : T.MinValue),
-            ArithmeticPolicy.Wrap => NumericResult<T>.Ok(wrap(left, right)),
+            ArithmeticPolicy.Wrap => NumericResult<T>.Ok(operation switch
+            {
+                BinaryOp.Add => unchecked(left + right),
+                BinaryOp.Subtract => unchecked(left - right),
+                _ => unchecked(left * right)
+            }),
             // All public callers validated policy; the sole remaining case is Throw.
             _ => throw new OverflowException(error.ToString())
         };

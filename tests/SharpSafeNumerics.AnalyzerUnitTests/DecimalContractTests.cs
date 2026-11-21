@@ -194,9 +194,6 @@ public sealed class DecimalContractTests
 
     [Theory]
     [InlineData("Add(value, value)")]
-    [InlineData("Negate(value)")]
-    [InlineData("Abs(value)")]
-    [InlineData("CopySign(value, value)")]
     [InlineData("FromInteger(123)")]
     [InlineData("ToBinary<double>(value)")]
     [InlineData("IsFinite(value)")]
@@ -220,6 +217,9 @@ public sealed class DecimalContractTests
 
     [Theory]
     [InlineData("Copy(value)")]
+    [InlineData("Negate(value)")]
+    [InlineData("Abs(value)")]
+    [InlineData("CopySign(value, value)")]
     [InlineData("IsSignMinus(value)")]
     [InlineData("Radix()")]
     public async Task Proven_nonallocating_ieee_helpers_do_not_warn(string operation)
@@ -230,6 +230,22 @@ public sealed class DecimalContractTests
                 [StrictNumeric] static void Run(Decimal32 value) { var result = IeeeDecimal<Decimal32>.{{operation}}; }
             }
             """));
+    }
+
+    [Fact]
+    public async Task Decimal_result_throwing_Value_reads_are_rejected_in_strict_scope()
+    {
+        var diagnostics = await Analyze("""
+            [StrictNumeric] class Consumer
+            {
+                static Decimal32 ReadSafe(DecimalResult<Decimal32> result) => result.Value;
+                static Decimal32 ReadIeee(IeeeDecimalResult<Decimal32> result) => result.Value;
+                static bool Safe(DecimalResult<Decimal32> result, out Decimal32 value) => result.TryGetValue(out value);
+                static bool SafeIeee(IeeeDecimalResult<Decimal32> result, out Decimal32 value) => result.TryGetValue(out value);
+                static string Name(DecimalResult<Decimal32> result) => nameof(result.Value);
+            }
+            """);
+        Assert.Equal(new[] { "SSN1006", "SSN1006" }, diagnostics.Select(d => d.Id));
     }
 
     [Fact]

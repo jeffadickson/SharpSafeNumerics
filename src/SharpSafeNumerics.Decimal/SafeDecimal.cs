@@ -1,7 +1,6 @@
 // Copyright (c) 2026 Jeff Dickson.
 // SPDX-License-Identifier: MIT
 
-using System.Globalization;
 using System.Numerics;
 
 namespace SharpSafeNumerics;
@@ -58,9 +57,13 @@ public static class SafeDecimal
     {
         if (!Valid<TSource>(rounding) || !Valid<TDestination>(rounding)) return DecimalResult<TDestination>.Fail(ArithmeticError.OutOfRange);
         if (!TSource.IsFinite(value)) return DecimalResult<TDestination>.Fail(ArithmeticError.NonFinite);
-        // IEEE decimal parsing rounds once directly to the destination format, without a binary intermediary.
-        var result = TDestination.Parse(value.ToString("R", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
-        return Finish(result, Rational.From(value), rounding);
+        // Convert directly from the decoded BID representation with a single nearest-even rounding.
+        var converted = IeeeDecimal<TDestination>.Convert(value);
+        var result = converted.Value;
+        if (!TDestination.IsFinite(result))
+            return DecimalResult<TDestination>.Fail(TDestination.IsNegative(result) ? ArithmeticError.Underflow : ArithmeticError.Overflow);
+        bool inexact = (converted.Flags & IeeeDecimalFlags.Inexact) != 0;
+        return inexact && rounding == DecimalRounding.Exact ? DecimalResult<TDestination>.Fail(ArithmeticError.Inexact) : DecimalResult<TDestination>.Ok(result, inexact);
     }
     private static bool Valid<T>(DecimalRounding rounding) => (rounding is DecimalRounding.Exact or DecimalRounding.ToEven) && (typeof(T) == typeof(Decimal32) || typeof(T) == typeof(Decimal64) || typeof(T) == typeof(Decimal128));
     private static DecimalResult<T> Binary<T>(T a, T b, DecimalRounding rounding, int operation) where T : struct, IFloatingPointIeee754<T>
@@ -85,28 +88,16 @@ public static class SafeDecimal
         bool inexact = rounded.N * exact.D != exact.N * rounded.D;
         return inexact && rounding == DecimalRounding.Exact ? DecimalResult<T>.Fail(ArithmeticError.Inexact) : DecimalResult<T>.Ok(value, inexact);
     }
-    // Exact finite rationals preserve all decimal digits and exponent; no reverse-arithmetic heuristic.
+    // Exact finite rationals decode directly from the BID representation without text formatting.
     private readonly record struct Rational(BigInteger N, BigInteger D)
     {
-        public static Rational From<T>(T value) where T : IFloatingPointIeee754<T>
+        public static Rational From<T>(T value) where T : struct, IFloatingPointIeee754<T>
         {
-            ReadOnlySpan<char> text = value.ToString("R", CultureInfo.InvariantCulture);
-            int e = text.IndexOfAny('E', 'e');
-            int exponent = e < 0 ? 0 : int.Parse(text[(e + 1)..], CultureInfo.InvariantCulture);
-            var digits = e < 0 ? text : text[..e];
-            bool negative = digits[0] == '-';
-            if (digits[0] is '-' or '+') digits = digits[1..];
-            BigInteger coefficient = BigInteger.Zero;
-            int fractional = 0; bool point = false;
-            foreach (char c in digits)
-            {
-                if (c == '.') { point = true; continue; }
-                coefficient = coefficient * 10 + (c - '0');
-                if (point) fractional++;
-            }
-            if (negative) coefficient = -coefficient;
-            int scale = exponent - fractional;
-            return scale >= 0 ? new(coefficient * BigInteger.Pow(10, scale), BigInteger.One) : new(coefficient, BigInteger.Pow(10, -scale));
+            var parts = IeeeDecimalCodec<T>.Decode(value);
+            BigInteger coefficient = parts.Negative ? -parts.Coefficient : parts.Coefficient;
+            return parts.Exponent >= 0
+                ? new(coefficient * BigInteger.Pow(10, parts.Exponent), BigInteger.One)
+                : new(coefficient, BigInteger.Pow(10, -parts.Exponent));
         }
     }
 }

@@ -16,11 +16,60 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
     private static IeeeDecimalResult<T> Invalid(IeeeDecimalContext c) => Finish(IeeeDecimalCodec<T>.Encode(new(false, 0, 0, DecimalKind.QuietNaN)), IeeeDecimalFlags.Invalid, c);
     private static IeeeDecimalResult<T> Special(DecimalParts p, IeeeDecimalContext c, IeeeDecimalFlags flags = 0) => Finish(IeeeDecimalCodec<T>.Encode(p), flags, c);
     private static bool NaN(DecimalParts p) => p.Kind is DecimalKind.QuietNaN or DecimalKind.SignalingNaN;
-    private static IeeeDecimalResult<T> Propagate(IeeeDecimalContext c, params DecimalParts[] values)
+    private static IeeeDecimalResult<T> Propagate(IeeeDecimalContext c, DecimalParts a) =>
+        Special(a with { Kind = DecimalKind.QuietNaN }, c, a.Kind == DecimalKind.SignalingNaN ? IeeeDecimalFlags.Invalid : 0);
+    private static IeeeDecimalResult<T> Propagate(IeeeDecimalContext c, DecimalParts a, DecimalParts b)
     {
-        var p = values.FirstOrDefault(x => x.Kind == DecimalKind.SignalingNaN); bool signaling = p.Kind == DecimalKind.SignalingNaN;
-        if (!signaling) p = values.First(NaN);
-        return Special(p with { Kind = DecimalKind.QuietNaN }, c, signaling ? IeeeDecimalFlags.Invalid : 0);
+        if (a.Kind == DecimalKind.SignalingNaN) return Special(a with { Kind = DecimalKind.QuietNaN }, c, IeeeDecimalFlags.Invalid);
+        if (b.Kind == DecimalKind.SignalingNaN) return Special(b with { Kind = DecimalKind.QuietNaN }, c, IeeeDecimalFlags.Invalid);
+        var p = NaN(a) ? a : b;
+        return Special(p with { Kind = DecimalKind.QuietNaN }, c);
+    }
+    private static IeeeDecimalResult<T> Propagate(IeeeDecimalContext c, DecimalParts a, DecimalParts b, DecimalParts z)
+    {
+        if (a.Kind == DecimalKind.SignalingNaN) return Special(a with { Kind = DecimalKind.QuietNaN }, c, IeeeDecimalFlags.Invalid);
+        if (b.Kind == DecimalKind.SignalingNaN) return Special(b with { Kind = DecimalKind.QuietNaN }, c, IeeeDecimalFlags.Invalid);
+        if (z.Kind == DecimalKind.SignalingNaN) return Special(z with { Kind = DecimalKind.QuietNaN }, c, IeeeDecimalFlags.Invalid);
+        var p = NaN(a) ? a : NaN(b) ? b : z;
+        return Special(p with { Kind = DecimalKind.QuietNaN }, c);
+    }
+    // Bounds BigInteger alignment work for extreme exponent gaps by collapsing a
+    // far-below-ULP addend into a single sticky digit below any borrow/subnormal midpoint.
+    private static IeeeDecimalResult<T> AlignAndAdd(bool aNeg, BigInteger aCoeff, int aExp, bool bNeg, BigInteger bCoeff, int bExp, IeeeDecimalContext c)
+    {
+        int minExp = Math.Min(aExp, bExp);
+        if (aCoeff.IsZero && bCoeff.IsZero)
+        {
+            bool zeroNeg = (aNeg && bNeg) || (aNeg != bNeg && c.Rounding == IeeeDecimalRounding.TowardNegative);
+            return Round(0, 1, minExp, zeroNeg, minExp, c);
+        }
+        if (aCoeff.IsZero || bCoeff.IsZero)
+        {
+            bool nzNeg = aCoeff.IsZero ? bNeg : aNeg;
+            BigInteger nzCoeff = aCoeff.IsZero ? bCoeff : aCoeff;
+            int nzExp = aCoeff.IsZero ? bExp : aExp;
+            int shift = Math.Min(nzExp - minExp, Math.Max(0, IeeeDecimalCodec<T>.Precision - Digits(nzCoeff)));
+            if (shift > 0) { nzCoeff *= Pow(shift); nzExp -= shift; }
+            return Round(nzCoeff, 1, nzExp, nzNeg, minExp, c);
+        }
+        int aHigh = aExp + Digits(aCoeff) - 1;
+        int bHigh = bExp + Digits(bCoeff) - 1;
+        if (bHigh > aHigh)
+        {
+            (aNeg, bNeg) = (bNeg, aNeg);
+            (aCoeff, bCoeff) = (bCoeff, aCoeff);
+            (aExp, bExp) = (bExp, aExp);
+            (aHigh, bHigh) = (bHigh, aHigh);
+        }
+        int cutoff = Math.Min(aExp, Math.Max(IeeeDecimalCodec<T>.MinExponent, aHigh - IeeeDecimalCodec<T>.Precision + 1) - 3);
+        if (bHigh < cutoff)
+        {
+            bCoeff = BigInteger.One;
+            bExp = cutoff - 1;
+        }
+        int e = Math.Min(aExp, bExp);
+        var n = (aNeg ? -aCoeff : aCoeff) * Pow(aExp - e) + (bNeg ? -bCoeff : bCoeff) * Pow(bExp - e);
+        return Round(BigInteger.Abs(n), 1, e, n.Sign < 0 || n.IsZero && (aNeg && bNeg || aNeg != bNeg && c.Rounding == IeeeDecimalRounding.TowardNegative), minExp, c);
     }
     // Round the exact positive rational n/d * 10^exponent once. Preferred quantum is retained whenever precision permits.
     internal static IeeeDecimalResult<T> Round(BigInteger n, BigInteger d, int exponent, bool negative, int preferredExponent, IeeeDecimalContext context)
@@ -67,8 +116,7 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
         if (a.Kind == DecimalKind.Infinity || b.Kind == DecimalKind.Infinity) { if (op < 2) return a.Kind == b.Kind && a.Negative != b.Negative ? Invalid(c) : Special(a.Kind == DecimalKind.Infinity ? a : b, c); if (op == 2) return (a.Kind == DecimalKind.Finite && a.Coefficient.IsZero) || (b.Kind == DecimalKind.Finite && b.Coefficient.IsZero) ? Invalid(c) : Special(new(neg, 0, 0, DecimalKind.Infinity), c); return a.Kind == b.Kind ? Invalid(c) : a.Kind == DecimalKind.Infinity ? Special(new(neg, 0, 0, DecimalKind.Infinity), c) : Special(new(neg, 0, IeeeDecimalCodec<T>.MinExponent), c); }
         if (op == 3) { if (b.Coefficient.IsZero) return a.Coefficient.IsZero ? Invalid(c) : Special(new(neg, 0, 0, DecimalKind.Infinity), c, IeeeDecimalFlags.DivisionByZero); return Round(a.Coefficient, b.Coefficient, a.Exponent - b.Exponent, neg, a.Exponent - b.Exponent, c); }
         if (op == 2) return Round(a.Coefficient * b.Coefficient, 1, a.Exponent + b.Exponent, neg, a.Exponent + b.Exponent, c);
-        int e = Math.Min(a.Exponent, b.Exponent); var n = (a.Negative ? -a.Coefficient : a.Coefficient) * Pow(a.Exponent - e) + (b.Negative ? -b.Coefficient : b.Coefficient) * Pow(b.Exponent - e);
-        return Round(BigInteger.Abs(n), 1, e, n.Sign < 0 || n.IsZero && (a.Negative && b.Negative || a.Negative != b.Negative && c.Rounding == IeeeDecimalRounding.TowardNegative), e, c);
+        return AlignAndAdd(a.Negative, a.Coefficient, a.Exponent, b.Negative, b.Coefficient, b.Exponent, c);
     }
     /// <summary>Converts a supported decimal directly with one rounding.</summary>
     public static IeeeDecimalResult<T> Convert<TSource>(TSource value, IeeeDecimalContext context = default) where TSource : struct, IFloatingPointIeee754<TSource>
@@ -85,9 +133,7 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
         if (invalidProduct) return Invalid(context); if (NaN(a) || NaN(b) || NaN(z)) return Propagate(context, a, b, z);
         if (a.Kind == DecimalKind.Infinity || b.Kind == DecimalKind.Infinity) { bool neg = a.Negative ^ b.Negative; return z.Kind == DecimalKind.Infinity && z.Negative != neg ? Invalid(context) : Special(new(neg, 0, 0, DecimalKind.Infinity), context); }
         if (z.Kind == DecimalKind.Infinity) return Special(z, context);
-        int productExponent = a.Exponent + b.Exponent, e = Math.Min(productExponent, z.Exponent); bool productNegative = a.Negative ^ b.Negative;
-        var n = (productNegative ? -1 : 1) * a.Coefficient * b.Coefficient * Pow(productExponent - e) + (z.Negative ? -1 : 1) * z.Coefficient * Pow(z.Exponent - e);
-        return Round(BigInteger.Abs(n), 1, e, n.Sign < 0 || n.IsZero && (productNegative && z.Negative || productNegative != z.Negative && context.Rounding == IeeeDecimalRounding.TowardNegative), e, context);
+        return AlignAndAdd(a.Negative ^ b.Negative, a.Coefficient * b.Coefficient, a.Exponent + b.Exponent, z.Negative, z.Coefficient, z.Exponent, context);
     }
     /// <summary>Returns the nearest-even quotient remainder exactly, independent of rounding direction.</summary>
     public static IeeeDecimalResult<T> Remainder(T left, T right, IeeeDecimalContext context = default)
@@ -95,8 +141,33 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
         if (!Valid(context)) return IeeeDecimalResult<T>.Fail(ArithmeticError.OutOfRange);
         var a = IeeeDecimalCodec<T>.Decode(left); var b = IeeeDecimalCodec<T>.Decode(right); if (NaN(a) || NaN(b)) return Propagate(context, a, b);
         if (a.Kind == DecimalKind.Infinity || b.Kind == DecimalKind.Finite && b.Coefficient.IsZero) return Invalid(context); if (b.Kind == DecimalKind.Infinity) return Special(a, context);
-        int e = Math.Min(a.Exponent, b.Exponent); var x = a.Coefficient * Pow(a.Exponent - e); var y = b.Coefficient * Pow(b.Exponent - e); var quotient = BigInteger.DivRem(x, y, out var rem); if (2 * rem > y || 2 * rem == y && !quotient.IsEven) quotient++;
-        var n = x - quotient * y; if (a.Negative) n = -n; return Round(BigInteger.Abs(n), 1, e, n.Sign < 0 || n.IsZero && a.Negative, e, context);
+        int e = Math.Min(a.Exponent, b.Exponent);
+        if (a.Coefficient.IsZero) return Round(0, 1, e, a.Negative, e, context);
+        BigInteger n;
+        if (a.Exponent > b.Exponent)
+        {
+            // Since x = 2*k*y + m preserves quotient parity, reducing x mod (2*y) via ModPow
+            // computes the exact IEEE remainder in O(log(a.Exponent - b.Exponent)) steps.
+            BigInteger y = b.Coefficient, twoY = y << 1;
+            BigInteger m = (a.Coefficient % twoY) * BigInteger.ModPow(10, a.Exponent - b.Exponent, twoY) % twoY;
+            BigInteger quotient = BigInteger.DivRem(m, y, out var rem);
+            if (2 * rem > y || 2 * rem == y && !quotient.IsEven) quotient++;
+            n = m - quotient * y;
+        }
+        else if (b.Exponent - a.Exponent > IeeeDecimalCodec<T>.Precision + 2)
+        {
+            // |a| < 10^(a.Exponent + Precision) <= 10^(b.Exponent - 3) < 0.5 * |b|, so quotient is 0.
+            return Round(a.Coefficient, 1, a.Exponent, a.Negative, a.Exponent, context);
+        }
+        else
+        {
+            var x = a.Coefficient; var y = b.Coefficient * Pow(b.Exponent - e);
+            var quotient = BigInteger.DivRem(x, y, out var rem);
+            if (2 * rem > y || 2 * rem == y && !quotient.IsEven) quotient++;
+            n = x - quotient * y;
+        }
+        if (a.Negative) n = -n;
+        return Round(BigInteger.Abs(n), 1, e, n.Sign < 0 || n.IsZero && a.Negative, e, context);
     }
     /// <summary>Rounds to the second operand's quantum; invalid when precision cannot hold that quantum.</summary>
     public static IeeeDecimalResult<T> Quantize(T value, T quantum, IeeeDecimalContext context = default)

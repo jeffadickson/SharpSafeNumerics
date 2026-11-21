@@ -112,11 +112,36 @@ public sealed class StrictNumericAnalyzerTests
     [InlineData("void M() { ({|SSN1003:_|}, var y) = (SafeInteger.Add(1, 2), 0); _ = y; }")]
     [InlineData("void M() => Read(out {|SSN1003:_|}); static void Read(out NumericResult<int> result) => result = default;")]
     [InlineData("void M() { NumericResult<int> _ = default; _ = SafeInteger.Add(1, 2); Consume(_); } void Consume(NumericResult<int> value) { }")]
+    [InlineData("void M() { {|SSN1003:SafeInteger.TryAdd(1, 2, out var sum)|}; _ = sum; }")]
+    [InlineData("void M(ReadOnlySpan<int> a, ReadOnlySpan<int> b, Span<int> v, Span<ArithmeticError> e) { {|SSN1003:SafeInteger.TryAddBatch(a, b, v, e)|}; }")]
+    [InlineData("void M(ReadOnlySpan<int> a, ReadOnlySpan<int> b, Span<int> v, Span<ArithmeticError> e) { {|SSN1003:SafeInteger.AddBatch(a, b, v, e)|}; }")]
+    [InlineData("void M() { _ = {|SSN1003:SafeInteger.TryAdd(1, 2, out var sum)|}; _ = sum; }")]
     [InlineData("NumericResult<int> M() => SafeInteger.Add(1, 2);")]
     [InlineData("bool M() => SafeInteger.Add(1, 2).IsSuccess;")]
     public async Task Discarded_results_are_warnings_in_all_scopes(string member)
     {
         await Verify("class Consumer { " + member + " }");
+    }
+
+    [Fact]
+    public async Task Core_result_and_generic_bounded_throwing_Value_reads_are_rejected_in_strict_scope()
+    {
+        await Verify("""
+            readonly struct UnitRange : IStaticIntegerRange<int>
+            {
+                public static int Minimum => 0;
+                public static int Maximum => 10;
+            }
+            [StrictNumeric] class Consumer
+            {
+                int ReadResult(NumericResult<int> result) => {|SSN1006:result.Value|};
+                int ReadBounded(Bounded<int, UnitRange> value) => {|SSN1006:value.Value|};
+                bool SafeResult(NumericResult<int> result, out int value) => result.TryGetValue(out value);
+                bool SafeBounded(Bounded<int, UnitRange> bounded, out int value) => bounded.TryGetValue(out value);
+                string ResultProperty(NumericResult<int> result) => nameof(result.Value);
+                string BoundedProperty(Bounded<int, UnitRange> bounded) => nameof(bounded.Value);
+            }
+            """);
     }
 
     [Theory]

@@ -73,13 +73,22 @@ public sealed partial class BoundedIntegerGenerator : IIncrementalGenerator
             static (node, _) => node is TypeDeclarationSyntax,
             static (ctx, cancellationToken) => CreateModel(ctx, cancellationToken));
 
-        context.RegisterSourceOutput(declarations, static (spc, result) =>
-        {
-            if (result.Diagnostic is { } diagnostic)
-                spc.ReportDiagnostic(diagnostic);
-            else if (result.Model is { } model)
-                spc.AddSource(model.HintName, SourceText.From(Render(model), Encoding.UTF8));
-        });
+        // Keep value-equatable models separate from syntax-bound diagnostics so edits
+        // outside a bounded declaration reuse cached generated source text.
+        var models = declarations
+            .Where(static result => result.Model is not null)
+            .Select(static (result, _) => result.Model!)
+            .WithTrackingName("BoundedIntegerModels");
+
+        var diagnostics = declarations
+            .Where(static result => result.Diagnostic is not null)
+            .Select(static (result, _) => result.Diagnostic!);
+
+        context.RegisterSourceOutput(models, static (spc, model) =>
+            spc.AddSource(model.HintName, SourceText.From(Render(model), Encoding.UTF8)));
+
+        context.RegisterSourceOutput(diagnostics, static (spc, diagnostic) =>
+            spc.ReportDiagnostic(diagnostic));
     }
 
     private static GenerationResult CreateModel(GeneratorAttributeSyntaxContext context,
@@ -92,11 +101,18 @@ public sealed partial class BoundedIntegerGenerator : IIncrementalGenerator
         GenerationResult Error(DiagnosticDescriptor descriptor, params object[] arguments) =>
             new(null, Diagnostic.Create(descriptor, location, arguments));
 
+        var attributes = symbol.GetAttributes();
+        var matchingAttributes = attributes
+            .Where(static attr => attr.AttributeClass?.ToDisplayString() == AnnotationName &&
+                attr.AttributeClass.ContainingAssembly?.Name == "SharpSafeNumerics.Core")
+            .ToArray();
+        if (matchingAttributes.Length == 0)
+            return new(null, null);
+
         if (!syntax.Modifiers.Any(static modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
             return Error(MustBePartial, symbol.Name);
 
         var members = symbol.GetMembers();
-        var attributes = symbol.GetAttributes();
         if (syntax is not StructDeclarationSyntax || symbol.ContainingType is not null ||
             symbol.Arity != 0 || symbol.IsRefLikeType || symbol.IsFileLocal ||
             symbol.DeclaringSyntaxReferences.Any(reference =>
@@ -115,10 +131,10 @@ public sealed partial class BoundedIntegerGenerator : IIncrementalGenerator
         if (collision is not null)
             return Error(MemberCollision, symbol.Name, collision);
 
-        if (attributes.Count(static attr => attr.AttributeClass?.ToDisplayString() == AnnotationName) != 1)
+        if (matchingAttributes.Length != 1)
             return Error(InvalidOption, "BoundedIntegerAttribute", symbol.Name);
 
-        var attribute = context.Attributes[0];
+        var attribute = matchingAttributes[0];
         var compilation = (CSharpCompilation)context.SemanticModel.Compilation;
         if (attribute.ConstructorArguments.Length != 3 ||
             attribute.ConstructorArguments[0].Value is not INamedTypeSymbol storage ||
@@ -329,7 +345,7 @@ public sealed partial class BoundedIntegerGenerator : IIncrementalGenerator
     private enum TextOption : byte { InvariantDecimal, InvariantHexadecimal }
     private enum EndianOption : byte { LittleEndian, BigEndian }
 
-    private sealed class Options
+    private sealed class Options : IEquatable<Options>
     {
         public string OverflowPolicy { get; set; } = nameof(OverflowOption.Reject);
         public string DefaultPolicy { get; set; } = nameof(DefaultOption.Invalid);
@@ -337,18 +353,62 @@ public sealed partial class BoundedIntegerGenerator : IIncrementalGenerator
         public string Endianness { get; set; } = nameof(EndianOption.LittleEndian);
         public int SerializationWidth { get; set; }
         public string? Unit { get; set; }
+
+        public bool Equals(Options? other) =>
+            other is not null &&
+            OverflowPolicy == other.OverflowPolicy &&
+            DefaultPolicy == other.DefaultPolicy &&
+            TextPolicy == other.TextPolicy &&
+            Endianness == other.Endianness &&
+            SerializationWidth == other.SerializationWidth &&
+            Unit == other.Unit;
+
+        public override bool Equals(object? obj) => obj is Options other && Equals(other);
+
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                int hash = OverflowPolicy.GetHashCode();
+                hash = (hash * 397) ^ DefaultPolicy.GetHashCode();
+                hash = (hash * 397) ^ TextPolicy.GetHashCode();
+                hash = (hash * 397) ^ Endianness.GetHashCode();
+                hash = (hash * 397) ^ SerializationWidth;
+                return (hash * 397) ^ (Unit?.GetHashCode() ?? 0);
+            }
+        }
     }
 
-    private sealed class Storage(string type, int width, bool isSigned, bool isNative = false)
+    private sealed class Storage(string type, int width, bool isSigned, bool isNative = false) : IEquatable<Storage>
     {
         public string Type { get; } = type;
         public int Width { get; } = width;
         public bool IsSigned { get; } = isSigned;
         public bool IsNative { get; } = isNative;
+
+        public bool Equals(Storage? other) =>
+            other is not null &&
+            Type == other.Type &&
+            Width == other.Width &&
+            IsSigned == other.IsSigned &&
+            IsNative == other.IsNative;
+
+        public override bool Equals(object? obj) => obj is Storage other && Equals(other);
+
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                int hash = Type.GetHashCode();
+                hash = (hash * 397) ^ Width;
+                hash = (hash * 397) ^ (IsSigned ? 1 : 0);
+                return (hash * 397) ^ (IsNative ? 1 : 0);
+            }
+        }
     }
 
     private sealed class DomainModel(string @namespace, string name, string hintName, bool isPublic, bool isReadOnly,
-        Storage storage, string minimum, string maximum, Options options, int binaryWidth)
+        Storage storage, string minimum, string maximum, Options options, int binaryWidth) : IEquatable<DomainModel>
     {
         public string Namespace { get; } = @namespace;
         public string Name { get; } = name;
@@ -360,11 +420,58 @@ public sealed partial class BoundedIntegerGenerator : IIncrementalGenerator
         public string Maximum { get; } = maximum;
         public Options Options { get; } = options;
         public int BinaryWidth { get; } = binaryWidth;
+
+        public bool Equals(DomainModel? other) =>
+            other is not null &&
+            Namespace == other.Namespace &&
+            Name == other.Name &&
+            HintName == other.HintName &&
+            IsPublic == other.IsPublic &&
+            IsReadOnly == other.IsReadOnly &&
+            Storage.Equals(other.Storage) &&
+            Minimum == other.Minimum &&
+            Maximum == other.Maximum &&
+            Options.Equals(other.Options) &&
+            BinaryWidth == other.BinaryWidth;
+
+        public override bool Equals(object? obj) => obj is DomainModel other && Equals(other);
+
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                int hash = Namespace.GetHashCode();
+                hash = (hash * 397) ^ Name.GetHashCode();
+                hash = (hash * 397) ^ HintName.GetHashCode();
+                hash = (hash * 397) ^ (IsPublic ? 1 : 0);
+                hash = (hash * 397) ^ (IsReadOnly ? 1 : 0);
+                hash = (hash * 397) ^ Storage.GetHashCode();
+                hash = (hash * 397) ^ Minimum.GetHashCode();
+                hash = (hash * 397) ^ Maximum.GetHashCode();
+                hash = (hash * 397) ^ Options.GetHashCode();
+                return (hash * 397) ^ BinaryWidth;
+            }
+        }
     }
 
-    private sealed class GenerationResult(DomainModel? model, Diagnostic? diagnostic)
+    private sealed class GenerationResult(DomainModel? model, Diagnostic? diagnostic) : IEquatable<GenerationResult>
     {
         public DomainModel? Model { get; } = model;
         public Diagnostic? Diagnostic { get; } = diagnostic;
+
+        public bool Equals(GenerationResult? other) =>
+            other is not null &&
+            Equals(Model, other.Model) &&
+            Equals(Diagnostic, other.Diagnostic);
+
+        public override bool Equals(object? obj) => obj is GenerationResult other && Equals(other);
+
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                return ((Model?.GetHashCode() ?? 0) * 397) ^ (Diagnostic?.GetHashCode() ?? 0);
+            }
+        }
     }
 }
