@@ -205,6 +205,133 @@ public sealed class StrictNumericCodeFixTests
         Assert.Contains(diags, d => d.Id == "SSN1006");
     }
 
+    [Fact]
+    public async Task Ssn1010_reports_floating_point_to_integer_casts_in_strict_scope()
+    {
+        const string code = """
+            using System;
+            using SharpSafeNumerics;
+
+            [StrictNumeric]
+            class Consumer
+            {
+                static int FromDouble(double x) => (int)x;
+                static long FromFloat(float x) => (long)x;
+                static byte FromDecimal(decimal x) => (byte)x;
+                static int FromHalf(Half x) => (int)x;
+            }
+            """;
+
+        var diags = await AnalyzeAsync(code, enableSsn1009: false);
+        Assert.Equal(4, diags.Count(d => d.Id == "SSN1010"));
+    }
+
+    [Fact]
+    public async Task Ssn1011_reports_unchecked_shifts_and_allows_safe_constant_shifts()
+    {
+        const string code = """
+            using SharpSafeNumerics;
+
+            [StrictNumeric]
+            class Consumer
+            {
+                static int VarLeft(int x, int n) => x << n;
+                static int VarRight(int x, int n) => x >> n;
+                static int OutOfRange(int x) => x << 32;
+                static int NegShift(int x) => x << -1;
+                static int SafeConst(int x) => (x << 3) | (x >> 31);
+                static long SafeLongConst(long x) => x << 63;
+                static long BadLongConst(long x) => x << 64;
+            }
+            """;
+
+        var diags = await AnalyzeAsync(code, enableSsn1009: false);
+        Assert.Equal(5, diags.Count(d => d.Id == "SSN1011"));
+    }
+
+    [Fact]
+    public async Task CodeFix_captures_SSN1003_ignored_result()
+    {
+        const string source = """
+            using SharpSafeNumerics;
+
+            class Consumer
+            {
+                static void Run(int a, int b)
+                {
+                    SafeInteger.Add(a, b);
+                }
+            }
+            """;
+
+        var fixedCode = await ApplyFixAsync(source, "SSN1003");
+        Assert.Contains("var result = SafeInteger.Add(a, b);", fixedCode, StringComparison.Ordinal);
+        Assert.Empty(await AnalyzeAsync(fixedCode, enableSsn1009: false));
+    }
+
+    [Fact]
+    public async Task CodeFix_replaces_SSN1005_CreateTruncating_with_TryConvert()
+    {
+        const string source = """
+            using SharpSafeNumerics;
+
+            [StrictNumeric]
+            class Consumer
+            {
+                static byte Convert(int x)
+                {
+                    byte b = byte.CreateTruncating(x);
+                    return b;
+                }
+            }
+            """;
+
+        var fixedCode = await ApplyFixAsync(source, "SSN1005");
+        Assert.Contains("var bStatus = SafeInteger.TryConvert(x, out byte b);", fixedCode, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task CodeFix_replaces_SSN1002_compound_assignment_with_SafeInteger()
+    {
+        const string source = """
+            using SharpSafeNumerics;
+
+            [StrictNumeric]
+            class Consumer
+            {
+                static int Accumulate(int total, int delta)
+                {
+                    total += delta;
+                    return total;
+                }
+            }
+            """;
+
+        var fixedCode = await ApplyFixAsync(source, "SSN1002");
+        Assert.Contains("var totalResult = SafeInteger.Add(total, delta);", fixedCode, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task CodeFix_replaces_SSN1011_unchecked_shift_with_TryShiftLeft()
+    {
+        const string source = """
+            using SharpSafeNumerics;
+
+            [StrictNumeric]
+            class Consumer
+            {
+                static int Shift(int x, int n)
+                {
+                    int shifted = x << n;
+                    return shifted;
+                }
+            }
+            """;
+
+        var fixedCode = await ApplyFixAsync(source, "SSN1011");
+        Assert.Contains("var shiftedStatus = SafeInteger.TryShiftLeft(x, n, out int shifted);", fixedCode, StringComparison.Ordinal);
+    }
+
     private static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(
         string source, bool enableSsn1009, bool runGenerator = false)
     {

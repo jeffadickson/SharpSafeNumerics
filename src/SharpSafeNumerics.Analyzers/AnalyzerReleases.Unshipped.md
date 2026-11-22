@@ -12,3 +12,5 @@ SSN1006 | SharpSafeNumerics.Safety | Error | Reject detectable bounded domain ra
 SSN1007 | SharpSafeNumerics.Safety | Warning | Flag evident managed allocation sites in StrictNumeric scopes
 SSN1008 | SharpSafeNumerics.Safety | Error | Reject invalid bounded domain default construction in StrictNumeric scopes
 SSN1009 | SharpSafeNumerics.Safety | Warning | Opt-in diagnostic flagging checked built-in integer operators, integer division/remainder, and INumberBase.CreateChecked inside StrictNumeric scopes
+SSN1010 | SharpSafeNumerics.Safety | Error | Reject explicit floating-point to integer casts inside StrictNumeric scopes
+SSN1011 | SharpSafeNumerics.Safety | Error | Reject unchecked bit-shift counts inside StrictNumeric scopes

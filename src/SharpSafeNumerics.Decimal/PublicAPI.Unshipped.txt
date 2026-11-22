@@ -7,6 +7,12 @@
 ~override SharpSafeNumerics.IeeeDecimalState.ToString() -> string
 ~override SharpSafeNumerics.ScaledDecimal<T>.Equals(object obj) -> bool
 ~override SharpSafeNumerics.ScaledDecimal<T>.ToString() -> string
+override SharpSafeNumerics.IeeeDecimalJsonConverter<T>.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> T
+override SharpSafeNumerics.IeeeDecimalJsonConverter<T>.ReadAsPropertyName(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> T
+override SharpSafeNumerics.IeeeDecimalJsonConverter<T>.Write(System.Text.Json.Utf8JsonWriter! writer, T value, System.Text.Json.JsonSerializerOptions! options) -> void
+override SharpSafeNumerics.IeeeDecimalJsonConverter<T>.WriteAsPropertyName(System.Text.Json.Utf8JsonWriter! writer, T value, System.Text.Json.JsonSerializerOptions! options) -> void
+override SharpSafeNumerics.IeeeDecimalJsonConverterFactory.CanConvert(System.Type! typeToConvert) -> bool
+override SharpSafeNumerics.IeeeDecimalJsonConverterFactory.CreateConverter(System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> System.Text.Json.Serialization.JsonConverter!
 override SharpSafeNumerics.IeeeDecimalContext.GetHashCode() -> int
 override SharpSafeNumerics.IeeeDecimalModes.GetHashCode() -> int
 override SharpSafeNumerics.IeeeDecimalState.GetHashCode() -> int
@@ -39,6 +45,12 @@ SharpSafeNumerics.IeeeDecimalFlags.Invalid = 1 -> SharpSafeNumerics.IeeeDecimalF
 SharpSafeNumerics.IeeeDecimalFlags.None = 0 -> SharpSafeNumerics.IeeeDecimalFlags
 SharpSafeNumerics.IeeeDecimalFlags.Overflow = 4 -> SharpSafeNumerics.IeeeDecimalFlags
 SharpSafeNumerics.IeeeDecimalFlags.Underflow = 8 -> SharpSafeNumerics.IeeeDecimalFlags
+SharpSafeNumerics.IeeeDecimalJsonConverter<T>
+SharpSafeNumerics.IeeeDecimalJsonConverter<T>.IeeeDecimalJsonConverter() -> void
+SharpSafeNumerics.IeeeDecimalJsonConverter<T>.IeeeDecimalJsonConverter(SharpSafeNumerics.IeeeDecimalContext context) -> void
+SharpSafeNumerics.IeeeDecimalJsonConverterFactory
+SharpSafeNumerics.IeeeDecimalJsonConverterFactory.IeeeDecimalJsonConverterFactory() -> void
+SharpSafeNumerics.IeeeDecimalJsonConverterFactory.IeeeDecimalJsonConverterFactory(SharpSafeNumerics.IeeeDecimalContext context) -> void
 SharpSafeNumerics.IeeeDecimalModes
 SharpSafeNumerics.IeeeDecimalModes.BinaryRounding.get -> SharpSafeNumerics.IeeeDecimalRounding
 SharpSafeNumerics.IeeeDecimalModes.BinaryRounding.init -> void
@@ -128,7 +140,9 @@ static SharpSafeNumerics.IeeeDecimal<T>.Exp2(T value, SharpSafeNumerics.IeeeDeci
 static SharpSafeNumerics.IeeeDecimal<T>.Exp2M1(T value, SharpSafeNumerics.IeeeDecimalContext context = default(SharpSafeNumerics.IeeeDecimalContext)) -> SharpSafeNumerics.IeeeDecimalResult<T>
 static SharpSafeNumerics.IeeeDecimal<T>.ExpM1(T value, SharpSafeNumerics.IeeeDecimalContext context = default(SharpSafeNumerics.IeeeDecimalContext)) -> SharpSafeNumerics.IeeeDecimalResult<T>
 static SharpSafeNumerics.IeeeDecimal<T>.Format(T value, System.Span<char> destination, SharpSafeNumerics.IeeeDecimalContext context = default(SharpSafeNumerics.IeeeDecimalContext)) -> SharpSafeNumerics.IeeeDecimalResult<int>
+static SharpSafeNumerics.IeeeDecimal<T>.FormatUtf8(T value, System.Span<byte> destination, SharpSafeNumerics.IeeeDecimalContext context = default(SharpSafeNumerics.IeeeDecimalContext)) -> SharpSafeNumerics.IeeeDecimalResult<int>
 static SharpSafeNumerics.IeeeDecimal<T>.FromBinary<TBinary>(TBinary value, SharpSafeNumerics.IeeeDecimalContext context = default(SharpSafeNumerics.IeeeDecimalContext)) -> SharpSafeNumerics.IeeeDecimalResult<T>
+static SharpSafeNumerics.IeeeDecimal<T>.FromDecimal(decimal value, SharpSafeNumerics.IeeeDecimalContext context = default(SharpSafeNumerics.IeeeDecimalContext)) -> SharpSafeNumerics.IeeeDecimalResult<T>
 static SharpSafeNumerics.IeeeDecimal<T>.FromInteger<TInteger>(TInteger value, SharpSafeNumerics.IeeeDecimalContext context = default(SharpSafeNumerics.IeeeDecimalContext)) -> SharpSafeNumerics.IeeeDecimalResult<T>
 static SharpSafeNumerics.IeeeDecimal<T>.FusedMultiplyAdd(T left, T right, T addend, SharpSafeNumerics.IeeeDecimalContext context = default(SharpSafeNumerics.IeeeDecimalContext)) -> SharpSafeNumerics.IeeeDecimalResult<T>
 static SharpSafeNumerics.IeeeDecimal<T>.GetPayload(T value, SharpSafeNumerics.IeeeDecimalContext context = default(SharpSafeNumerics.IeeeDecimalContext)) -> SharpSafeNumerics.IeeeDecimalResult<System.Numerics.BigInteger>
@@ -164,6 +178,7 @@ static SharpSafeNumerics.IeeeDecimal<T>.Negate(T value, SharpSafeNumerics.IeeeDe
 static SharpSafeNumerics.IeeeDecimal<T>.NextDown(T value, SharpSafeNumerics.IeeeDecimalContext context = default(SharpSafeNumerics.IeeeDecimalContext)) -> SharpSafeNumerics.IeeeDecimalResult<T>
 static SharpSafeNumerics.IeeeDecimal<T>.NextUp(T value, SharpSafeNumerics.IeeeDecimalContext context = default(SharpSafeNumerics.IeeeDecimalContext)) -> SharpSafeNumerics.IeeeDecimalResult<T>
 static SharpSafeNumerics.IeeeDecimal<T>.Parse(System.ReadOnlySpan<char> text, SharpSafeNumerics.IeeeDecimalContext context = default(SharpSafeNumerics.IeeeDecimalContext)) -> SharpSafeNumerics.IeeeDecimalResult<T>
+static SharpSafeNumerics.IeeeDecimal<T>.ParseUtf8(System.ReadOnlySpan<byte> utf8Text, SharpSafeNumerics.IeeeDecimalContext context = default(SharpSafeNumerics.IeeeDecimalContext)) -> SharpSafeNumerics.IeeeDecimalResult<T>
 static SharpSafeNumerics.IeeeDecimal<T>.Pow(T value, T power, SharpSafeNumerics.IeeeDecimalContext context = default(SharpSafeNumerics.IeeeDecimalContext)) -> SharpSafeNumerics.IeeeDecimalResult<T>
 static SharpSafeNumerics.IeeeDecimal<T>.PowN(T value, int n, SharpSafeNumerics.IeeeDecimalContext context = default(SharpSafeNumerics.IeeeDecimalContext)) -> SharpSafeNumerics.IeeeDecimalResult<T>
 static SharpSafeNumerics.IeeeDecimal<T>.PowR(T value, T power, SharpSafeNumerics.IeeeDecimalContext context = default(SharpSafeNumerics.IeeeDecimalContext)) -> SharpSafeNumerics.IeeeDecimalResult<T>
@@ -221,6 +236,7 @@ static SharpSafeNumerics.IeeeDecimal<T>.Tan(T value, SharpSafeNumerics.IeeeDecim
 static SharpSafeNumerics.IeeeDecimal<T>.Tanh(T value, SharpSafeNumerics.IeeeDecimalContext context = default(SharpSafeNumerics.IeeeDecimalContext)) -> SharpSafeNumerics.IeeeDecimalResult<T>
 static SharpSafeNumerics.IeeeDecimal<T>.TanPi(T value, SharpSafeNumerics.IeeeDecimalContext context = default(SharpSafeNumerics.IeeeDecimalContext)) -> SharpSafeNumerics.IeeeDecimalResult<T>
 static SharpSafeNumerics.IeeeDecimal<T>.ToBinary<TBinary>(T value, SharpSafeNumerics.IeeeDecimalContext context = default(SharpSafeNumerics.IeeeDecimalContext)) -> SharpSafeNumerics.IeeeDecimalResult<TBinary>
+static SharpSafeNumerics.IeeeDecimal<T>.ToDecimal(T value, SharpSafeNumerics.IeeeDecimalContext context = default(SharpSafeNumerics.IeeeDecimalContext)) -> SharpSafeNumerics.IeeeDecimalResult<decimal>
 static SharpSafeNumerics.IeeeDecimal<T>.ToInteger<TInteger>(T value, SharpSafeNumerics.IeeeDecimalContext context = default(SharpSafeNumerics.IeeeDecimalContext), bool exact = true) -> SharpSafeNumerics.IeeeDecimalResult<TInteger>
 static SharpSafeNumerics.IeeeDecimal<T>.TotalOrder(T left, T right, SharpSafeNumerics.IeeeDecimalContext context = default(SharpSafeNumerics.IeeeDecimalContext)) -> SharpSafeNumerics.IeeeDecimalResult<bool>
 static SharpSafeNumerics.IeeeDecimal<T>.TotalOrderMag(T left, T right, SharpSafeNumerics.IeeeDecimalContext context = default(SharpSafeNumerics.IeeeDecimalContext)) -> SharpSafeNumerics.IeeeDecimalResult<bool>

@@ -43,8 +43,8 @@ public sealed class StrictNumericAnalyzerTests
     {
         // IDEs and editorconfig consume these descriptors before a diagnostic fires.
         var descriptors = new StrictNumericAnalyzer().SupportedDiagnostics;
-        Assert.Equal(9, descriptors.Length);
-        Assert.Equal(9, descriptors.Select(rule => rule.Id).Distinct().Count());
+        Assert.Equal(11, descriptors.Length);
+        Assert.Equal(11, descriptors.Select(rule => rule.Id).Distinct().Count());
         foreach (var rule in descriptors)
         {
             Assert.Equal("SharpSafeNumerics.Safety", rule.Category);

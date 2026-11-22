@@ -42,7 +42,9 @@ async function main(){
     await page.locator('[data-fpreset="sqrtneg"]').click();assert.equal(await text('f-status'),'OutOfRange');
     await page.locator('[data-fpreset="ovf"]').click();assert.equal(await text('f-status'),'Overflow');
     await page.locator('[data-fpreset="third"]').click();
-    for(let i=0;i<9;i++){await page.selectOption('#rule',String(i));assert((await text('rule-id')).startsWith('SSN100'+(i+1)));}
+    await page.locator('[data-qfpreset="compass"]').click();assert((await text('qf-format')).includes('Q56.8'));
+    await page.locator('[data-qfpreset="gain"]').click();assert((await text('qf-format')).includes('Q48.16'));
+    for(let i=0;i<11;i++){await page.selectOption('#rule',String(i));assert((await text('rule-id')).startsWith('SSN'+(1001+i)));}
     await page.selectOption('#rule','0');const beforeFix=await text('rule-code');await page.locator('#rule-toggle-fix').click();assert.notEqual(await text('rule-code'),beforeFix);await page.locator('#rule-toggle-fix').click();
     assert((await text('s-summary')).includes('256 in 512-bit groups'));
     await page.locator('#s-length').fill('11');
@@ -54,8 +56,9 @@ async function main(){
     await page.selectOption('#s-width','256');await page.locator('#s-length').fill('12');assert((await text('s-summary')).includes('4 in 128-bit groups'));
     await page.locator('#s-length').fill('4');assert((await text('s-summary')).includes('widest executed 128'));
     await page.locator('#s-length').fill('271');await page.selectOption('#s-width','512');
-    await page.selectOption('#s-kernel','i32-mul');assert((await text('s-code')).includes('MultiplyBatch'));await page.selectOption('#s-kernel','i32-add');
+    await page.selectOption('#s-kernel','i32-mul');assert((await text('s-code')).includes('MultiplyBatch'));await page.selectOption('#s-kernel','byte-sat');assert((await text('s-code')).includes('TryAddSaturateBatch'));await page.selectOption('#s-kernel','i32-add');
     await page.locator('[data-dpreset="third"]').click();assert((await text('d-flags')).includes('Inexact'));
+    await page.selectOption('#d-enc-mode','DPD');assert((await text('d-bid-hex')).includes('DPD'));await page.selectOption('#d-enc-mode','BID');
     await page.locator('input.d-trap[value="Inexact"]').check();assert((await text('d-status')).includes('Trapped'));
     await page.locator('input.d-trap[value="Inexact"]').uncheck();
     await page.locator('[data-preset="byte"]').click();

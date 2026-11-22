@@ -61,7 +61,7 @@ public sealed partial class BoundedIntegerGenerator
 #nullable enable
 {{ns}}/// <summary>An integer constrained to its declared inclusive range.</summary>
 [global::System.Diagnostics.DebuggerDisplay("{ToString(),nq}")]{{jsonAttribute}}
-{{access}} {{readOnly}}partial struct {{model.Name}} : global::System.IEquatable<{{self}}>, global::System.IComparable<{{self}}>, global::System.ISpanFormattable, global::System.ISpanParsable<{{self}}>
+{{access}} {{readOnly}}partial struct {{model.Name}} : global::System.IEquatable<{{self}}>, global::System.IComparable<{{self}}>, global::System.ISpanFormattable, global::System.ISpanParsable<{{self}}>, global::System.IUtf8SpanFormattable, global::System.IUtf8SpanParsable<{{self}}>
 {
     {{GeneratedMember}}
     private readonly {{storage}} __ssnValue;{{validityField}}
@@ -391,6 +391,66 @@ public sealed partial class BoundedIntegerGenerator
         return TryParse(global::System.MemoryExtensions.AsSpan(s), out result);
     }
 
+    /// <summary>Formats a valid value into a UTF-8 byte span without allocation.</summary>
+    public {{memberReadOnly}}bool TryFormat(global::System.Span<byte> utf8Destination, out int bytesWritten)
+    {
+        if (!IsValid)
+        {
+            bytesWritten = 0;
+            return false;
+        }
+
+        var rawValue = ({{textValue}});
+        return rawValue.TryFormat(utf8Destination, out bytesWritten, "{{format}}", {{InvariantCulture}});
+    }
+
+    /// <summary>Parses a valid UTF-8 value under the configured invariant convention without allocation.</summary>
+    public static bool TryParse(global::System.ReadOnlySpan<byte> utf8Text, out {{self}} value)
+    {
+        if (utf8Text.IsEmpty || utf8Text.Length > 64)
+        {
+            value = default;
+            return false;
+        }
+        global::System.Span<char> chars = stackalloc char[utf8Text.Length];
+        for (int i = 0; i < utf8Text.Length; i++)
+        {
+            byte b = utf8Text[i];
+            if (b >= 0x80)
+            {
+                value = default;
+                return false;
+            }
+            chars[i] = (char)b;
+        }
+        return TryParse(chars, out value);
+    }
+
+    {{GeneratedMember}}
+    {{memberReadOnly}}bool global::System.IUtf8SpanFormattable.TryFormat(global::System.Span<byte> utf8Destination, out int bytesWritten,
+        global::System.ReadOnlySpan<char> format, global::System.IFormatProvider? provider)
+    {
+        if (IsValid)
+            return TryFormat(utf8Destination, out bytesWritten);
+
+        global::System.ReadOnlySpan<byte> sentinel = "<invalid>"u8;
+        if (sentinel.TryCopyTo(utf8Destination))
+        {
+            bytesWritten = sentinel.Length;
+            return true;
+        }
+        bytesWritten = 0;
+        return false;
+    }
+
+    {{GeneratedMember}}
+    static {{self}} global::System.IUtf8SpanParsable<{{self}}>.Parse(global::System.ReadOnlySpan<byte> utf8Text, global::System.IFormatProvider? provider) =>
+        TryParse(utf8Text, out var result) ? result : throw new global::System.FormatException("Input is not a valid bounded integer.");
+
+    {{GeneratedMember}}
+    static bool global::System.IUtf8SpanParsable<{{self}}>.TryParse(global::System.ReadOnlySpan<byte> utf8Text, global::System.IFormatProvider? provider, out {{self}} result) =>
+        TryParse(utf8Text, out result);
+
 {{binaryCodec}}
 
     /// <summary>Formats a valid value using the configured invariant convention.</summary>
@@ -557,11 +617,33 @@ public sealed partial class BoundedIntegerGenerator
             if (!value.IsValid)
                 throw new global::System.Text.Json.JsonException("Cannot serialize an uninitialized bounded integer.");
 
-            global::System.Span<char> buffer = stackalloc char[64];
+            global::System.Span<byte> buffer = stackalloc byte[64];
             if (!value.TryFormat(buffer, out int written))
                 throw new global::System.Text.Json.JsonException("Failed to format bounded integer.");
 
             writer.WriteStringValue(buffer[..written]);
+        }
+
+        public override {{self}} ReadAsPropertyName(ref global::System.Text.Json.Utf8JsonReader reader, global::System.Type typeToConvert, global::System.Text.Json.JsonSerializerOptions options)
+        {
+            if (!reader.HasValueSequence && {{self}}.TryParse(reader.ValueSpan, out var fastValue))
+                return fastValue;
+            if (reader.GetString() is { } text && {{self}}.TryParse(global::System.MemoryExtensions.AsSpan(text), out var value))
+                return value;
+
+            throw new global::System.Text.Json.JsonException("JSON property name is not a valid bounded integer.");
+        }
+
+        public override void WriteAsPropertyName(global::System.Text.Json.Utf8JsonWriter writer, {{self}} value, global::System.Text.Json.JsonSerializerOptions options)
+        {
+            if (!value.IsValid)
+                throw new global::System.Text.Json.JsonException("Cannot serialize an uninitialized bounded integer.");
+
+            global::System.Span<byte> buffer = stackalloc byte[64];
+            if (!value.TryFormat(buffer, out int written))
+                throw new global::System.Text.Json.JsonException("Failed to format bounded integer.");
+
+            writer.WritePropertyName(buffer[..written]);
         }
     }
 """;
@@ -608,6 +690,28 @@ public sealed partial class BoundedIntegerGenerator
                 throw new global::System.Text.Json.JsonException("Cannot serialize an uninitialized bounded integer.");
 
             writer.WriteNumberValue({{writeArg}});
+        }
+
+        public override {{self}} ReadAsPropertyName(ref global::System.Text.Json.Utf8JsonReader reader, global::System.Type typeToConvert, global::System.Text.Json.JsonSerializerOptions options)
+        {
+            if (!reader.HasValueSequence && {{self}}.TryParse(reader.ValueSpan, out var fastValue))
+                return fastValue;
+            if (reader.GetString() is { } text && {{self}}.TryParse(global::System.MemoryExtensions.AsSpan(text), out var value))
+                return value;
+
+            throw new global::System.Text.Json.JsonException("JSON property name is not a valid bounded integer.");
+        }
+
+        public override void WriteAsPropertyName(global::System.Text.Json.Utf8JsonWriter writer, {{self}} value, global::System.Text.Json.JsonSerializerOptions options)
+        {
+            if (!value.IsValid)
+                throw new global::System.Text.Json.JsonException("Cannot serialize an uninitialized bounded integer.");
+
+            global::System.Span<byte> buffer = stackalloc byte[64];
+            if (!value.TryFormat(buffer, out int written))
+                throw new global::System.Text.Json.JsonException("Failed to format bounded integer.");
+
+            writer.WritePropertyName(buffer[..written]);
         }
     }
 """;

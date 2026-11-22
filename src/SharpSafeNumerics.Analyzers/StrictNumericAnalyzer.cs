@@ -64,10 +64,21 @@ public sealed class StrictNumericAnalyzer : DiagnosticAnalyzer
         "'{0}' can throw in StrictNumeric scope; use a status-returning SafeInteger helper",
         Category, DiagnosticSeverity.Warning, isEnabledByDefault: false);
 
+    private static readonly DiagnosticDescriptor FloatingPointToIntegerRule = new(
+        "SSN1010", "Floating-point to integer cast in a strict numeric scope",
+        "Cast from floating-point '{0}' to integer '{1}' silently truncates or yields undefined results on NaN/Infinity/overflow; use an explicit rounding and status-returning conversion",
+        Category, DiagnosticSeverity.Error, true);
+
+    private static readonly DiagnosticDescriptor UncheckedShiftRule = new(
+        "SSN1011", "Unchecked bit-shift count in a strict numeric scope",
+        "Bit-shift '{0}' silently masks the shift count modulo bit width; use SafeInteger.TryShiftLeft or SafeInteger.TryShiftRight",
+        Category, DiagnosticSeverity.Error, true);
+
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
         ImmutableArray.Create(NarrowingRule, UncheckedRule, IgnoredResultRule, ThrowPolicyRule,
-            RawPolicyConversionRule, DomainBypassRule, AllocationRule, InvalidDefaultRule, ThrowingArithmeticRule);
+            RawPolicyConversionRule, DomainBypassRule, AllocationRule, InvalidDefaultRule,
+            ThrowingArithmeticRule, FloatingPointToIntegerRule, UncheckedShiftRule);
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)
@@ -233,6 +244,10 @@ public sealed class StrictNumericAnalyzer : DiagnosticAnalyzer
         {
             Report(context, NarrowingRule, conversion, conversion.Operand.Type!, conversion.Type!);
         }
+        else if (contracts.IsFloatingPointToIntegerConversion(conversion))
+        {
+            Report(context, FloatingPointToIntegerRule, conversion, conversion.Operand.Type!, conversion.Type!);
+        }
         else if (conversion.OperatorMethod is { } method && contracts.IsBoundedGeneratedMember(method) &&
             (contracts.IsBounded(NumericSymbols.UnwrapNullable(conversion.Type)) ||
              !contracts.IsZeroValid(method.ContainingType)))
@@ -273,6 +288,24 @@ public sealed class StrictNumericAnalyzer : DiagnosticAnalyzer
     {
         if (operation.ConstantValue.HasValue || !contracts.IsInteger(operation.Type))
             return;
+
+        // Bit-shifts silently mask the shift count modulo bit width (e.g. n & 31 or n & 63).
+        (bool isShift, IOperation? shiftCount) = operation switch
+        {
+            IBinaryOperation binary when binary.OperatorKind is BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift or BinaryOperatorKind.UnsignedRightShift &&
+                contracts.IsBuiltinIntegerOperator(binary.OperatorMethod) => (true, binary.RightOperand),
+            ICompoundAssignmentOperation assignment when assignment.OperatorKind is BinaryOperatorKind.LeftShift or BinaryOperatorKind.RightShift or BinaryOperatorKind.UnsignedRightShift &&
+                contracts.IsBuiltinIntegerOperator(assignment.OperatorMethod) => (true, assignment.Value),
+            _ => (false, null)
+        };
+        if (isShift)
+        {
+            int width = contracts.GetIntegerBitWidth(operation.Type);
+            bool safeConstant = shiftCount?.ConstantValue is { HasValue: true, Value: int c } && c >= 0 && c < width;
+            if (!safeConstant)
+                Report(context, UncheckedShiftRule, operation, operation.Syntax.ToString());
+            return;
+        }
 
         // Divisions and remainders can throw DivideByZeroException or OverflowException regardless of checked context.
         bool isDivRem = operation switch

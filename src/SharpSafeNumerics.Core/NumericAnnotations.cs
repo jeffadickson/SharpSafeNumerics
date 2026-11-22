@@ -111,6 +111,9 @@ public sealed class BoundedFixedAttribute : Attribute
     /// <summary>Inclusive maximum raw scaled integer.</summary>
     public long MaximumRaw { get; }
 
+    /// <summary>Policy used by generated Add, Subtract, Multiply, Divide, and Negate methods.</summary>
+    public ArithmeticPolicy OverflowPolicy { get; set; } = ArithmeticPolicy.Reject;
+
     /// <summary>Determines whether the generated default value is invalid or represents zero.</summary>
     public DefaultValuePolicy DefaultPolicy { get; set; } = DefaultValuePolicy.Invalid;
 
@@ -119,6 +122,17 @@ public sealed class BoundedFixedAttribute : Attribute
 
     /// <summary>Optional display unit metadata.</summary>
     public string? Unit { get; set; }
+
+    /// <summary>
+    /// When true with OverflowPolicy = ArithmeticPolicy.Wrap, wraps arithmetic modulo the declared
+    /// [MinimumRaw, MaximumRaw] interval width rather than rejecting out-of-range results.
+    /// </summary>
+    public bool WrapWithinDomain { get; set; }
+
+    /// <summary>
+    /// When true, generates an AOT-safe System.Text.Json converter and decorates the struct with JsonConverterAttribute.
+    /// </summary>
+    public bool GenerateJsonConverter { get; set; }
 }
 
 /// <summary>Marks a type or method as a strict numeric scope for analyzer enforcement.</summary>

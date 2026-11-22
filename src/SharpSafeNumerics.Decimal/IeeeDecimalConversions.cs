@@ -14,8 +14,28 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
         where TInteger : struct, IBinaryInteger<TInteger>
     {
         if (!Valid(context) || !ConversionIntegerSupported<TInteger>()) return RepresentationFailure<T>();
-        BigInteger integer = BigInteger.CreateChecked(value);
-        return Round(BigInteger.Abs(integer), BigInteger.One, 0, integer.Sign < 0, 0, context);
+        if (typeof(TInteger) == typeof(BigInteger))
+        {
+            BigInteger integer = Unsafe.As<TInteger, BigInteger>(ref value);
+            return Round(BigInteger.Abs(integer), BigInteger.One, 0, integer.Sign < 0, 0, context);
+        }
+
+        var (_, signed) = ConversionIntegerWidth<TInteger>();
+        bool negative;
+        UInt128 magnitude;
+        if (signed)
+        {
+            Int128 signedVal = Int128.CreateTruncating(value);
+            negative = signedVal < 0;
+            magnitude = negative ? unchecked(UInt128.Zero - (UInt128)signedVal) : (UInt128)signedVal;
+        }
+        else
+        {
+            negative = false;
+            magnitude = UInt128.CreateTruncating(value);
+        }
+
+        return RoundWide(magnitude, UInt256.One, 0, negative, 0, context);
     }
 
     /// <summary>
@@ -27,17 +47,79 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
         where TInteger : struct, IBinaryInteger<TInteger>
     {
         if (!Valid(context) || !ConversionIntegerSupported<TInteger>()) return RepresentationFailure<TInteger>();
+        if (typeof(TInteger) == typeof(BigInteger))
+        {
+            return ToBigIntegerCore<TInteger>(value, context, exact);
+        }
+
+        var part = IeeeDecimalCodec<T>.DecodeFast(value);
+        if (part.Kind != DecimalKind.Finite) return RepresentationResult(TInteger.Zero, IeeeDecimalFlags.Invalid, context);
+        if (part.Coefficient == 0) return RepresentationResult(TInteger.Zero, IeeeDecimalFlags.None, context);
+        var (width, signed) = ConversionIntegerWidth<TInteger>();
+        int coeffDigits = DecimalUInt128Math.Digits(part.Coefficient);
+        int decAdjusted = part.Exponent + coeffDigits - 1;
+        if (decAdjusted > 39) return RepresentationResult(TInteger.Zero, IeeeDecimalFlags.Invalid, context);
+
+        UInt256 mag;
+        bool inexact;
+        if (decAdjusted < -2)
+        {
+            bool unit = (context.Rounding == IeeeDecimalRounding.TowardPositive && !part.Negative)
+                || (context.Rounding == IeeeDecimalRounding.TowardNegative && part.Negative);
+            mag = unit ? UInt256.One : UInt256.Zero;
+            inexact = true;
+        }
+        else if (part.Exponent >= 0)
+        {
+            mag = UInt256.Multiply(part.Coefficient, UInt256.Pow10[part.Exponent]);
+            inexact = false;
+        }
+        else
+        {
+            UInt128 denominator = DecimalUInt128Math.Pow10[-part.Exponent];
+            (UInt128 q, UInt128 remainder) = UInt128.DivRem(part.Coefficient, denominator);
+            inexact = remainder != 0;
+            if (IncrementFast(q, remainder, denominator, part.Negative, context.Rounding)) q++;
+            mag = q;
+        }
+
+        if (!mag.FitsUInt128) return RepresentationResult(TInteger.Zero, IeeeDecimalFlags.Invalid, context);
+        UInt128 m = mag.Low128;
+        var flags = exact && inexact ? IeeeDecimalFlags.Inexact : IeeeDecimalFlags.None;
+        if (m == 0) return RepresentationResult(TInteger.Zero, flags, context);
+
+        if (!signed)
+        {
+            if (part.Negative) return RepresentationResult(TInteger.Zero, IeeeDecimalFlags.Invalid, context);
+            UInt128 maxUnsigned = width == 128 ? UInt128.MaxValue : (UInt128.One << width) - 1;
+            if (m > maxUnsigned) return RepresentationResult(TInteger.Zero, IeeeDecimalFlags.Invalid, context);
+            return RepresentationResult(TInteger.CreateTruncating(m), flags, context);
+        }
+
+        UInt128 maxNeg = UInt128.One << (width - 1);
+        UInt128 maxPos = maxNeg - 1;
+        if (part.Negative)
+        {
+            if (m > maxNeg) return RepresentationResult(TInteger.Zero, IeeeDecimalFlags.Invalid, context);
+            Int128 signedRes = unchecked((Int128)(UInt128.Zero - m));
+            return RepresentationResult(TInteger.CreateTruncating(signedRes), flags, context);
+        }
+
+        if (m > maxPos) return RepresentationResult(TInteger.Zero, IeeeDecimalFlags.Invalid, context);
+        return RepresentationResult(TInteger.CreateTruncating((Int128)m), flags, context);
+    }
+
+    private static IeeeDecimalResult<TInteger> ToBigIntegerCore<TInteger>(T value, IeeeDecimalContext context, bool exact)
+        where TInteger : struct, IBinaryInteger<TInteger>
+    {
         var part = IeeeDecimalCodec<T>.Decode(value);
         if (part.Kind != DecimalKind.Finite) return RepresentationResult(TInteger.Zero, IeeeDecimalFlags.Invalid, context);
         if (part.Coefficient.IsZero) return RepresentationResult(TInteger.Zero, IeeeDecimalFlags.None, context);
-        var (width, signed) = ConversionIntegerWidth<TInteger>();
         int decAdjusted = part.Exponent + Digits(part.Coefficient) - 1;
-        if (width != 0 && decAdjusted > 40) return RepresentationResult(TInteger.Zero, IeeeDecimalFlags.Invalid, context);
         BigInteger integer;
         bool inexact;
         if (decAdjusted < -2)
         {
-            // 0 < |value| < 0.1 < 0.5: nearest modes round to 0; directed away-from-zero rounds to +-1.
             integer = context.Rounding == IeeeDecimalRounding.TowardPositive && !part.Negative ? BigInteger.One
                 : context.Rounding == IeeeDecimalRounding.TowardNegative && part.Negative ? -BigInteger.One
                 : BigInteger.Zero;
@@ -52,14 +134,100 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
             if (part.Negative) integer = -integer;
             inexact = !remainder.IsZero;
         }
-        if (width != 0)
-        {
-            BigInteger minimum = signed ? -(BigInteger.One << (width - 1)) : BigInteger.Zero;
-            BigInteger maximum = (BigInteger.One << (signed ? width - 1 : width)) - 1;
-            if (integer < minimum || integer > maximum) return RepresentationResult(TInteger.Zero, IeeeDecimalFlags.Invalid, context);
-        }
         var flags = exact && inexact ? IeeeDecimalFlags.Inexact : IeeeDecimalFlags.None;
         return RepresentationResult(TInteger.CreateChecked(integer), flags, context);
+    }
+
+    /// <summary>Converts a built-in <see cref="decimal"/> directly without allocation, preserving sign and cohort with one final rounding.</summary>
+    public static IeeeDecimalResult<T> FromDecimal(decimal value, IeeeDecimalContext context = default)
+    {
+        if (!Valid(context)) return RepresentationFailure<T>();
+        Span<int> bits = stackalloc int[4];
+        decimal.GetBits(value, bits);
+        bool negative = (bits[3] & unchecked((int)0x8000_0000)) != 0;
+        int scale = (bits[3] >> 16) & 0x7F;
+        UInt128 coeff = ((UInt128)(uint)bits[2] << 64) | ((UInt128)(uint)bits[1] << 32) | (uint)bits[0];
+        return RoundWide(coeff, UInt256.One, -scale, negative, -scale, context);
+    }
+
+    /// <summary>
+    /// Converts directly to a built-in <see cref="decimal"/> with one rounding under the context and zero allocation.
+    /// Non-finite or out-of-range values return 0m with <see cref="IeeeDecimalFlags.Invalid"/> unless trapped.
+    /// </summary>
+    public static IeeeDecimalResult<decimal> ToDecimal(T value, IeeeDecimalContext context = default)
+    {
+        if (!Valid(context)) return RepresentationFailure<decimal>();
+        var part = IeeeDecimalCodec<T>.DecodeFast(value);
+        if (part.Kind != DecimalKind.Finite) return RepresentationResult(0m, IeeeDecimalFlags.Invalid, context);
+        if (part.Coefficient == 0)
+        {
+            byte zeroScale = (byte)Math.Clamp(-part.Exponent, 0, 28);
+            return RepresentationResult(new decimal(0, 0, 0, part.Negative, zeroScale), IeeeDecimalFlags.None, context);
+        }
+
+        UInt128 maxCoeff = (UInt128.One << 96) - 1;
+        int coeffDigits = DecimalUInt128Math.Digits(part.Coefficient);
+        int decAdjusted = part.Exponent + coeffDigits - 1;
+        if (decAdjusted > 28) return RepresentationResult(0m, IeeeDecimalFlags.Invalid, context);
+
+        if (decAdjusted < -29)
+        {
+            bool toMin = (context.Rounding == IeeeDecimalRounding.TowardPositive && !part.Negative)
+                || (context.Rounding == IeeeDecimalRounding.TowardNegative && part.Negative);
+            decimal tiny = new(toMin ? 1 : 0, 0, 0, part.Negative, 28);
+            return RepresentationResult(tiny, IeeeDecimalFlags.Underflow | IeeeDecimalFlags.Inexact, context);
+        }
+
+        if (part.Exponent >= 0)
+        {
+            UInt256 scaled = UInt256.Multiply(part.Coefficient, UInt256.Pow10[part.Exponent]);
+            if (!scaled.FitsUInt128 || scaled.Low128 > maxCoeff)
+                return RepresentationResult(0m, IeeeDecimalFlags.Invalid, context);
+            UInt128 c = scaled.Low128;
+            return RepresentationResult(new decimal((int)(uint)c, (int)(uint)(c >> 32), (int)(uint)(c >> 64), part.Negative, 0), IeeeDecimalFlags.None, context);
+        }
+
+        int q = Math.Max(-28, Math.Max(part.Exponent, decAdjusted - 28));
+        if (q > 0) return RepresentationResult(0m, IeeeDecimalFlags.Invalid, context);
+
+        while (true)
+        {
+            int shift = q - part.Exponent;
+            UInt128 coeff;
+            bool inexact;
+            if (shift == 0)
+            {
+                coeff = part.Coefficient;
+                inexact = false;
+            }
+            else if (shift > 35)
+            {
+                coeff = 0;
+                inexact = true;
+                bool up = (context.Rounding == IeeeDecimalRounding.TowardPositive && !part.Negative)
+                    || (context.Rounding == IeeeDecimalRounding.TowardNegative && part.Negative);
+                if (up) coeff = 1;
+            }
+            else
+            {
+                UInt128 divisor = DecimalUInt128Math.Pow10[shift];
+                (coeff, UInt128 rem) = UInt128.DivRem(part.Coefficient, divisor);
+                inexact = rem != 0;
+                if (IncrementFast(coeff, rem, divisor, part.Negative, context.Rounding)) coeff++;
+            }
+
+            if (coeff <= maxCoeff)
+            {
+                var flags = inexact ? IeeeDecimalFlags.Inexact : IeeeDecimalFlags.None;
+                if (inexact && decAdjusted < -28) flags |= IeeeDecimalFlags.Underflow;
+                return RepresentationResult(
+                    new decimal((int)(uint)coeff, (int)(uint)(coeff >> 32), (int)(uint)(coeff >> 64), part.Negative, (byte)(-q)),
+                    flags, context);
+            }
+
+            q++;
+            if (q > 0) return RepresentationResult(0m, IeeeDecimalFlags.Invalid, context);
+        }
     }
 
     /// <summary>

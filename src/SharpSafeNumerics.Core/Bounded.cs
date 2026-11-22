@@ -21,7 +21,7 @@ public interface IStaticIntegerRange<T>
 /// Value-constrained integer with explicit validity. default(Bounded&lt;T,TRange&gt;) is invalid.
 /// Does not allocate in its built-in integer Try* paths.
 /// </summary>
-public readonly struct Bounded<T, TRange> : IEquatable<Bounded<T, TRange>>, IComparable<Bounded<T, TRange>>
+public readonly struct Bounded<T, TRange> : IEquatable<Bounded<T, TRange>>, IComparable<Bounded<T, TRange>>, ISpanFormattable, IUtf8SpanFormattable
     where T : struct, IBinaryInteger<T>, IMinMaxValue<T>
     where TRange : IStaticIntegerRange<T>
 {
@@ -82,6 +82,44 @@ public readonly struct Bounded<T, TRange> : IEquatable<Bounded<T, TRange>>, ICom
     /// <summary>Formats a valid value in invariant decimal text, or &lt;invalid&gt; when uninitialized.</summary>
     public override string ToString() =>
         _valid ? _value.ToString(null, CultureInfo.InvariantCulture) : "<invalid>";
+
+    /// <summary>Explicitly unwraps a valid bounded value to its underlying primitive, throwing on uninitialized default.</summary>
+    public static explicit operator T(Bounded<T, TRange> value) => value.Value;
+
+    /// <summary>Formats a valid value into a character span without allocation, or writes &lt;invalid&gt; when uninitialized.</summary>
+    public bool TryFormat(Span<char> destination, out int charsWritten) =>
+        TryFormatCore(destination, out charsWritten, default, CultureInfo.InvariantCulture);
+
+    private bool TryFormatCore(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+    {
+        if (_valid) return _value.TryFormat(destination, out charsWritten, format, provider ?? CultureInfo.InvariantCulture);
+        ReadOnlySpan<char> invalid = "<invalid>";
+        if (!invalid.TryCopyTo(destination)) { charsWritten = 0; return false; }
+        charsWritten = invalid.Length;
+        return true;
+    }
+
+    bool ISpanFormattable.TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider) =>
+        TryFormatCore(destination, out charsWritten, format, provider);
+
+    string IFormattable.ToString(string? format, IFormatProvider? formatProvider) =>
+        _valid ? _value.ToString(format, formatProvider ?? CultureInfo.InvariantCulture) : "<invalid>";
+
+    /// <summary>Formats a valid value into a UTF-8 byte span without allocation, or writes &lt;invalid&gt; when uninitialized.</summary>
+    public bool TryFormat(Span<byte> utf8Destination, out int bytesWritten) =>
+        TryFormatUtf8Core(utf8Destination, out bytesWritten, default, CultureInfo.InvariantCulture);
+
+    private bool TryFormatUtf8Core(Span<byte> utf8Destination, out int bytesWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+    {
+        if (_valid) return _value.TryFormat(utf8Destination, out bytesWritten, format, provider ?? CultureInfo.InvariantCulture);
+        ReadOnlySpan<byte> invalid = "<invalid>"u8;
+        if (!invalid.TryCopyTo(utf8Destination)) { bytesWritten = 0; return false; }
+        bytesWritten = invalid.Length;
+        return true;
+    }
+
+    bool IUtf8SpanFormattable.TryFormat(Span<byte> utf8Destination, out int bytesWritten, ReadOnlySpan<char> format, IFormatProvider? provider) =>
+        TryFormatUtf8Core(utf8Destination, out bytesWritten, format, provider);
 
     /// <summary>Compares validity and numeric value. Two invalid values are equal.</summary>
     public bool Equals(Bounded<T, TRange> other) =>

@@ -129,9 +129,10 @@ internal sealed class NumericSymbols
             Matches(ieeeDecimal, method.ContainingType.OriginalDefinition) &&
             method.Name is not (
                 "Copy" or "Negate" or "Abs" or "CopySign" or "IsSignMinus" or "Radix" or
-                "Format" or "IsCanonical" or "IsSignaling" or "Class" or
+                "Format" or "FormatUtf8" or "IsCanonical" or "IsSignaling" or "Class" or
                 "CompareQuiet" or "CompareSignaling" or "TotalOrder" or "TotalOrderMag" or
                 "SameQuantum" or "Quantum" or "NextUp" or "NextDown" or
+                "Quantize" or "FromDecimal" or "ToDecimal" or
                 "RoundToIntegral" or "RoundToIntegralExact" or
                 "EncodeBinaryBits" or "EncodeDecimalBits" or "DecodeBinaryBits" or "DecodeDecimalBits" or
                 "GetPayloadBits" or "CreateNaNBits" or "SetPayload" or "SetPayloadSignaling" or
@@ -270,6 +271,35 @@ internal sealed class NumericSymbols
             : null;
         return Narrows(source, target, value, 32) || Narrows(source, target, value, 64);
     }
+
+    internal bool IsFloatingPointToIntegerConversion(IConversionOperation conversion)
+    {
+        if (conversion.IsImplicit || !conversion.Conversion.Exists || IsKnownNull(conversion.Operand))
+            return false;
+        var source = UnwrapNullable(conversion.Operand.Type);
+        var target = UnwrapNullable(conversion.Type);
+        return IsFloatingPoint(source) && IsInteger(target);
+    }
+
+    internal static bool IsFloatingPoint(ITypeSymbol? type)
+    {
+        if (type is null) return false;
+        if (type.SpecialType is SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal)
+            return true;
+        return type is INamedTypeSymbol named && named.Name is "Half" or "Decimal32" or "Decimal64" or "Decimal128" &&
+            named.ContainingNamespace?.ToDisplayString() is "System" or "System.Numerics";
+    }
+
+    internal int GetIntegerBitWidth(ITypeSymbol? type) => UnwrapNullable(type)?.SpecialType switch
+    {
+        SpecialType.System_SByte or SpecialType.System_Byte => 8,
+        SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Char => 16,
+        SpecialType.System_Int32 or SpecialType.System_UInt32 => 32,
+        SpecialType.System_Int64 or SpecialType.System_UInt64 => 64,
+        SpecialType.System_IntPtr or SpecialType.System_UIntPtr => 32,
+        _ when Matches(int128, UnwrapNullable(type)) || Matches(uint128, UnwrapNullable(type)) => 128,
+        _ => 0
+    };
 
     internal bool IsBoxing(IConversionOperation conversion)
     {

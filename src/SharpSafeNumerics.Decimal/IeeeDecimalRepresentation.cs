@@ -322,15 +322,50 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
         bool signaling = text.StartsWith("sNaN", StringComparison.Ordinal); bool nan = signaling || text.StartsWith("NaN", StringComparison.Ordinal);
         if (nan)
         {
-            var digits = text[(signaling ? 4 : 3)..]; BigInteger payload = 0;
-            foreach (char c in digits) { if (c < '0' || c > '9') return RepresentationFailure<T>(); payload = payload * 10 + c - '0'; }
-            var result = CreateNaN(payload, signaling, context); return result.IsSuccess ? SetSign(result.Value, negative, context) : result;
+            var digits = text[(signaling ? 4 : 3)..];
+            UInt128 maxPayload = DecimalUInt128Math.Pow10[IeeeDecimalCodec<T>.Precision - 1];
+            UInt128 payload = 0;
+            bool overflow = false;
+            foreach (char c in digits)
+            {
+                if (c < '0' || c > '9') return RepresentationFailure<T>();
+                if (!overflow)
+                {
+                    uint d = (uint)(c - '0');
+                    if (payload > (maxPayload - 1 - d) / 10) overflow = true;
+                    else payload = payload * 10 + d;
+                }
+            }
+            if (overflow) return RepresentationFailure<T>();
+            var result = CreateNaNBits(payload, signaling, context);
+            return result.IsSuccess ? SetSign(result.Value, negative, context) : result;
         }
-        BigInteger coefficient = 0; int fractional = 0; bool point = false, any = false; int index = 0;
+        UInt128 coeffFast = 0;
+        int sigDigits = 0;
+        bool useBig = false;
+        int fractional = 0; bool point = false, any = false; int index = 0;
         for (; index < text.Length && text[index] is not ('e' or 'E'); index++)
         {
             char c = text[index]; if (c == '.' && !point) { point = true; continue; }
-            if (c < '0' || c > '9') return RepresentationFailure<T>(); any = true; coefficient = coefficient * 10 + c - '0'; if (point) fractional++;
+            if (c < '0' || c > '9') return RepresentationFailure<T>();
+            any = true;
+            if (point) fractional++;
+            uint digit = (uint)(c - '0');
+            if (!useBig)
+            {
+                if (sigDigits > 0 || digit != 0)
+                {
+                    if (sigDigits < 38)
+                    {
+                        coeffFast = coeffFast * 10 + digit;
+                        sigDigits++;
+                    }
+                    else
+                    {
+                        useBig = true;
+                    }
+                }
+            }
         }
         if (!any) return RepresentationFailure<T>();
         long exponent = 0;
@@ -347,9 +382,45 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
             if (exponentNegative) exponent = -exponent;
         }
         long effective = exponent - fractional;
+        if (!useBig)
+        {
+            int coeffLen = Math.Max(1, sigDigits);
+            int boundedFast = (int)Math.Clamp(effective, (long)IeeeDecimalCodec<T>.MinExponent - coeffLen - 2, IeeeDecimalCodec<T>.MaxExponent + IeeeDecimalCodec<T>.Precision + 2);
+            return RoundWide(coeffFast, UInt256.One, boundedFast, negative, boundedFast, context);
+        }
+        BigInteger coefficient = 0;
+        for (int i = 0; i < index; i++)
+        {
+            char c = text[i];
+            if (c != '.') coefficient = coefficient * 10 + (c - '0');
+        }
         // Exponents beyond the representable envelope share the same overflow/underflow result.
         int bounded = (int)Math.Clamp(effective, (long)IeeeDecimalCodec<T>.MinExponent - coefficient.ToString(CultureInfo.InvariantCulture).Length - 2, IeeeDecimalCodec<T>.MaxExponent + IeeeDecimalCodec<T>.Precision + 2);
         return Round(coefficient, BigInteger.One, bounded, negative, bounded, context);
+    }
+    /// <summary>Parses invariant UTF-8 decimal syntax, Infinity, NaN or sNaN with optional diagnostic digits, rounding once under the context without heap allocation for typical inputs.</summary>
+    public static IeeeDecimalResult<T> ParseUtf8(ReadOnlySpan<byte> utf8Text, IeeeDecimalContext context = default)
+    {
+        if (!RepresentationValid(context) || utf8Text.IsEmpty) return RepresentationFailure<T>();
+        if (utf8Text.Length <= 128)
+        {
+            Span<char> chars = stackalloc char[utf8Text.Length];
+            for (int i = 0; i < utf8Text.Length; i++)
+            {
+                byte b = utf8Text[i];
+                if (b >= 0x80) return RepresentationFailure<T>();
+                chars[i] = (char)b;
+            }
+            return Parse(chars, context);
+        }
+        char[] rented = new char[utf8Text.Length];
+        for (int i = 0; i < utf8Text.Length; i++)
+        {
+            byte b = utf8Text[i];
+            if (b >= 0x80) return RepresentationFailure<T>();
+            rented[i] = (char)b;
+        }
+        return Parse(rented, context);
     }
     /// <summary>Writes invariant exact coefficient/exponent syntax, including signed zeros, NaN signaling state and payload, directly into the span without heap allocation. Returns characters written or a typed failure when the destination is too short.</summary>
     public static IeeeDecimalResult<int> Format(T value, Span<char> destination, IeeeDecimalContext context = default)
@@ -358,6 +429,23 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
         var p = IeeeDecimalCodec<T>.DecodeFast(value);
         // Format into a bounded stack buffer first so a short destination stays untouched on failure.
         Span<char> scratch = stackalloc char[64];
+        int pos = FormatIntoChars(p, scratch);
+        if (!scratch[..pos].TryCopyTo(destination)) return RepresentationFailure<int>();
+        return RepresentationResult(pos, 0, context);
+    }
+    /// <summary>Writes invariant exact coefficient/exponent UTF-8 syntax, including signed zeros, NaN signaling state and payload, directly into the byte span without heap allocation.</summary>
+    public static IeeeDecimalResult<int> FormatUtf8(T value, Span<byte> destination, IeeeDecimalContext context = default)
+    {
+        if (!RepresentationValid(context)) return RepresentationFailure<int>();
+        var p = IeeeDecimalCodec<T>.DecodeFast(value);
+        Span<char> scratch = stackalloc char[64];
+        int pos = FormatIntoChars(p, scratch);
+        if (destination.Length < pos) return RepresentationFailure<int>();
+        for (int i = 0; i < pos; i++) destination[i] = (byte)scratch[i];
+        return RepresentationResult(pos, 0, context);
+    }
+    private static int FormatIntoChars(FastParts p, Span<char> scratch)
+    {
         int pos = 0;
         if (p.Negative) scratch[pos++] = '-';
         switch (p.Kind)
@@ -386,8 +474,7 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
                 pos += expWritten;
                 break;
         }
-        if (!scratch[..pos].TryCopyTo(destination)) return RepresentationFailure<int>();
-        return RepresentationResult(pos, 0, context);
+        return pos;
     }
 }
 

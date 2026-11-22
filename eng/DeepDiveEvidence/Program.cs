@@ -114,10 +114,12 @@ void AddIeee<T>(string formatName, int hexDigits) where T : struct, IFloatingPoi
         };
         int len = IeeeDecimal<T>.Format(res.Value, fbuf).Value;
         var bid = IeeeDecimal<T>.EncodeBinaryBits(res.Value).Value;
+        var dpd = IeeeDecimal<T>.EncodeDecimalBits(res.Value).Value;
         string bidHex = bid.ToString("X" + hexDigits, CultureInfo.InvariantCulture);
+        string dpdHex = dpd.ToString("X" + hexDigits, CultureInfo.InvariantCulture);
         cases.Add(new { kind = "ieee", format = formatName, op, a = aText, b = bText,
             rounding = mode.ToString(), flags = res.Flags.ToString(),
-            formatted = new string(fbuf[..len]), bidHex });
+            formatted = new string(fbuf[..len]), bidHex, dpdHex });
     }
 }
 

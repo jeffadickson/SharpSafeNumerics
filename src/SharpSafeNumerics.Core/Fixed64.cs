@@ -1,16 +1,20 @@
 // Copyright (c) 2026 Jeff Dickson.
 // SPDX-License-Identifier: MIT
 
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace SharpSafeNumerics;
 
 /// <summary>A signed Q32.32 value whose exact value is <see cref="RawValue"/> divided by 2^32. Default is zero.</summary>
-public readonly struct Fixed64 : IEquatable<Fixed64>, IComparable<Fixed64>, ISpanFormattable, ISpanParsable<Fixed64>
+[JsonConverter(typeof(Fixed64JsonConverter))]
+public readonly struct Fixed64 : IEquatable<Fixed64>, IComparable<Fixed64>, ISpanFormattable, ISpanParsable<Fixed64>, IUtf8SpanFormattable, IUtf8SpanParsable<Fixed64>
 {
     /// <summary>Exact width in bytes of a binary-serialized <see cref="Fixed64"/> value.</summary>
     public const int SerializationWidth = sizeof(long);
@@ -192,6 +196,112 @@ public readonly struct Fixed64 : IEquatable<Fixed64>, IComparable<Fixed64>, ISpa
     {
         if (s is null) { result = default; return false; }
         return TryParse(s.AsSpan(), out result);
+    }
+
+    /// <summary>Formats the exact terminating decimal value into a UTF-8 byte span without heap allocation.</summary>
+    public bool TryFormat(Span<byte> utf8Destination, out int bytesWritten)
+    {
+        Span<char> chars = stackalloc char[45];
+        if (!TryFormat(chars, out int charCount) || utf8Destination.Length < charCount)
+        {
+            bytesWritten = 0;
+            return false;
+        }
+        for (int i = 0; i < charCount; i++) utf8Destination[i] = (byte)chars[i];
+        bytesWritten = charCount;
+        return true;
+    }
+
+    /// <summary>Parses an exact invariant UTF-8 decimal representation into a Q32.32 value without rounding or heap allocation.</summary>
+    public static bool TryParse(ReadOnlySpan<byte> utf8Text, out Fixed64 result)
+    {
+        if (utf8Text.IsEmpty || utf8Text.Length > 128)
+        {
+            result = default;
+            return false;
+        }
+        Span<char> chars = stackalloc char[utf8Text.Length];
+        for (int i = 0; i < utf8Text.Length; i++)
+        {
+            byte b = utf8Text[i];
+            if (b >= 0x80) { result = default; return false; }
+            chars[i] = (char)b;
+        }
+        return TryParse(chars, out result);
+    }
+
+    bool IUtf8SpanFormattable.TryFormat(Span<byte> utf8Destination, out int bytesWritten, ReadOnlySpan<char> format, IFormatProvider? provider) =>
+        TryFormat(utf8Destination, out bytesWritten);
+
+    static Fixed64 IUtf8SpanParsable<Fixed64>.Parse(ReadOnlySpan<byte> utf8Text, IFormatProvider? provider) =>
+        TryParse(utf8Text, out var result) ? result : throw new FormatException("Input is not an exact Q32.32 fixed-point value.");
+
+    static bool IUtf8SpanParsable<Fixed64>.TryParse(ReadOnlySpan<byte> utf8Text, IFormatProvider? provider, out Fixed64 result) =>
+        TryParse(utf8Text, out result);
+
+    /// <summary>Explicitly converts this Q32.32 value to a <see cref="double"/> (exact for values with at most 53 significant bits).</summary>
+    public static explicit operator double(Fixed64 value) => SafeFixed.ToDouble(value);
+
+    /// <summary>Explicitly converts this Q32.32 value to a <see cref="decimal"/> using <see cref="FixedRounding.ToEven"/> when more than 28 significant digits are present.</summary>
+    public static explicit operator decimal(Fixed64 value) => SafeFixed.ToDecimal(value, FixedRounding.ToEven).Value;
+
+    /// <summary>Explicitly truncates this Q32.32 value toward zero to a signed 64-bit integer.</summary>
+    public static explicit operator long(Fixed64 value) => SafeFixed.ToInt64(value, FixedRounding.ToZero).Value;
+
+    internal static UInt128 GetPow5(int exponent) => Pow5[exponent];
+}
+
+/// <summary>
+/// AOT-safe <see cref="System.Text.Json"/> converter for <see cref="Fixed64"/>.
+/// Serializes exact terminating decimal strings (preserving up to 32 fractional digits without binary floating-point drift)
+/// and reads both JSON strings and JSON numbers.
+/// </summary>
+public sealed class Fixed64JsonConverter : JsonConverter<Fixed64>
+{
+    /// <inheritdoc />
+    public override Fixed64 Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType is JsonTokenType.String or JsonTokenType.Number)
+        {
+            if (!reader.HasValueSequence)
+                return ParseOrThrow(reader.ValueSpan);
+            byte[] rented = reader.ValueSequence.ToArray();
+            return ParseOrThrow(rented);
+        }
+
+        throw new JsonException($"Expected JSON string or number for Fixed64, got {reader.TokenType}.");
+    }
+
+    /// <inheritdoc />
+    public override void Write(Utf8JsonWriter writer, Fixed64 value, JsonSerializerOptions options)
+    {
+        Span<byte> utf8 = stackalloc byte[45];
+        value.TryFormat(utf8, out int written);
+        writer.WriteStringValue(utf8[..written]);
+    }
+
+    /// <inheritdoc />
+    public override Fixed64 ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (!reader.HasValueSequence)
+            return ParseOrThrow(reader.ValueSpan);
+        byte[] rented = reader.ValueSequence.ToArray();
+        return ParseOrThrow(rented);
+    }
+
+    /// <inheritdoc />
+    public override void WriteAsPropertyName(Utf8JsonWriter writer, Fixed64 value, JsonSerializerOptions options)
+    {
+        Span<byte> utf8 = stackalloc byte[45];
+        value.TryFormat(utf8, out int written);
+        writer.WritePropertyName(utf8[..written]);
+    }
+
+    private static Fixed64 ParseOrThrow(ReadOnlySpan<byte> utf8)
+    {
+        if (!Fixed64.TryParse(utf8, out var value))
+            throw new JsonException("Input is not an exact Q32.32 Fixed64 value.");
+        return value;
     }
 }
 
@@ -439,6 +549,129 @@ public static class SafeFixed
         return NumericResult<Fixed64>.Ok(value);
     }
 
+    /// <summary>Admit a built-in <see cref="decimal"/> into Q32.32 under the chosen rounding policy without allocation.</summary>
+    public static NumericResult<Fixed64> FromDecimal(decimal value, FixedRounding rounding = FixedRounding.Exact)
+    {
+        if ((byte)rounding > (byte)FixedRounding.AwayFromZero) return NumericResult<Fixed64>.Fail(ArithmeticError.OutOfRange);
+        Span<int> bits = stackalloc int[4];
+        decimal.GetBits(value, bits);
+        bool negative = (bits[3] & unchecked((int)0x8000_0000)) != 0;
+        int scale = (bits[3] >> 16) & 0x7F;
+        UInt128 coeff = ((UInt128)(uint)bits[2] << 64) | ((UInt128)(uint)bits[1] << 32) | (uint)bits[0];
+        if (coeff == 0) return NumericResult<Fixed64>.Ok(Fixed64.FromRaw(0));
+
+        UInt128 divisor = Pow10[scale];
+        (UInt128 whole, UInt128 rem) = UInt128.DivRem(coeff, divisor);
+        UInt128 scaledRem = rem << 32;
+        (UInt128 fracQ, UInt128 fracR) = UInt128.DivRem(scaledRem, divisor);
+        if (fracR != 0 && rounding == FixedRounding.Exact)
+            return NumericResult<Fixed64>.Fail(ArithmeticError.Inexact);
+
+        if (whole > (UInt128)int.MaxValue + 1)
+            return NumericResult<Fixed64>.Fail(negative ? ArithmeticError.Underflow : ArithmeticError.Overflow);
+
+        UInt128 rawMag = (whole << 32) + fracQ;
+        if (fracR != 0)
+        {
+            UInt128 diff = divisor - fracR;
+            bool increment = rounding switch
+            {
+                FixedRounding.AwayFromZero => true,
+                FixedRounding.Floor => negative,
+                FixedRounding.Ceiling => !negative,
+                FixedRounding.ToEven => fracR > diff || (fracR == diff && (rawMag & 1) != 0),
+                _ => false
+            };
+            if (increment) rawMag++;
+        }
+
+        if (negative)
+        {
+            const ulong maxNeg = 1UL << 63;
+            if (rawMag > maxNeg) return NumericResult<Fixed64>.Fail(ArithmeticError.Underflow);
+            return NumericResult<Fixed64>.Ok(Fixed64.FromRaw(unchecked((long)(0UL - (ulong)rawMag))));
+        }
+
+        if (rawMag > (ulong)long.MaxValue) return NumericResult<Fixed64>.Fail(ArithmeticError.Overflow);
+        return NumericResult<Fixed64>.Ok(Fixed64.FromRaw((long)(ulong)rawMag));
+    }
+
+    /// <summary>Convert a Q32.32 value to a built-in <see cref="decimal"/> under the chosen rounding policy without allocation.</summary>
+    public static NumericResult<decimal> ToDecimal(Fixed64 value, FixedRounding rounding = FixedRounding.Exact)
+    {
+        if ((byte)rounding > (byte)FixedRounding.AwayFromZero) return NumericResult<decimal>.Fail(ArithmeticError.OutOfRange);
+        long raw = value.RawValue;
+        if (raw == 0) return NumericResult<decimal>.Ok(0m);
+
+        bool negative = raw < 0;
+        ulong magnitude = negative ? unchecked((ulong)(-raw)) : (ulong)raw;
+        uint intPart = (uint)(magnitude >> 32);
+        uint fracPart = (uint)magnitude;
+        if (fracPart == 0)
+        {
+            UInt128 c = intPart;
+            return NumericResult<decimal>.Ok(new decimal((int)(uint)c, (int)(uint)(c >> 32), 0, negative, 0));
+        }
+
+        UInt128 max96 = (UInt128.One << 96) - 1;
+        int trailingZeros = BitOperations.TrailingZeroCount(fracPart);
+        int exactFracDigits = 32 - trailingZeros;
+        if (exactFracDigits <= 28)
+        {
+            UInt128 exactCoeff = (UInt128)intPart * Pow10[exactFracDigits] + (UInt128)(fracPart >> trailingZeros) * Fixed64.GetPow5(exactFracDigits);
+            if (exactCoeff <= max96)
+            {
+                return NumericResult<decimal>.Ok(new decimal(
+                    (int)(uint)exactCoeff, (int)(uint)(exactCoeff >> 32), (int)(uint)(exactCoeff >> 64),
+                    negative, (byte)exactFracDigits));
+            }
+        }
+
+        if (rounding == FixedRounding.Exact) return NumericResult<decimal>.Fail(ArithmeticError.Inexact);
+
+        int intDigits = intPart == 0 ? 0 : CountUInt32Digits(intPart);
+        int scale = Math.Min(28, intPart == 0 ? 28 : 29 - intDigits);
+        while (true)
+        {
+            UInt128 prod = (UInt128)fracPart * Pow10[scale];
+            UInt128 fracScaledQ = prod >> 32;
+            ulong fracScaledR = (ulong)(uint)prod;
+            UInt128 coeff = (UInt128)intPart * Pow10[scale] + fracScaledQ;
+            if (fracScaledR != 0)
+            {
+                const ulong half = 1UL << 31;
+                bool increment = rounding switch
+                {
+                    FixedRounding.AwayFromZero => true,
+                    FixedRounding.Floor => negative,
+                    FixedRounding.Ceiling => !negative,
+                    FixedRounding.ToEven => fracScaledR > half || (fracScaledR == half && (coeff & 1) != 0),
+                    _ => false
+                };
+                if (increment) coeff++;
+            }
+
+            if (coeff <= max96)
+            {
+                return NumericResult<decimal>.Ok(new decimal(
+                    (int)(uint)coeff, (int)(uint)(coeff >> 32), (int)(uint)(coeff >> 64),
+                    negative, (byte)scale));
+            }
+
+            scale--;
+        }
+    }
+
+    /// <summary>Convert a Q32.32 value to a <see cref="double"/> (exact whenever the significand has at most 53 bits).</summary>
+    public static double ToDouble(Fixed64 value) => value.RawValue / 4294967296.0;
+
+    private static int CountUInt32Digits(uint value)
+    {
+        int digits = 1;
+        while (value >= 10u) { value /= 10u; digits++; }
+        return digits;
+    }
+
     /// <summary>Add Q32.32 batches using SIMD 64-bit integer kernels with per-lane overflow diagnostics.</summary>
     public static BatchArithmeticError TryAddBatch(ReadOnlySpan<Fixed64> left, ReadOnlySpan<Fixed64> right,
         Span<Fixed64> values, Span<ArithmeticError> errors) =>
@@ -456,6 +689,47 @@ public static class SafeFixed
             MemoryMarshal.Cast<Fixed64, long>(right),
             MemoryMarshal.Cast<Fixed64, long>(values),
             errors);
+
+    /// <summary>Add Q32.32 batches with saturation to [Fixed64.FromRaw(long.MinValue), Fixed64.FromRaw(long.MaxValue)].</summary>
+    public static BatchArithmeticError TryAddSaturateBatch(ReadOnlySpan<Fixed64> left, ReadOnlySpan<Fixed64> right,
+        Span<Fixed64> values) =>
+        SafeInteger.TryAddSaturateBatch(
+            MemoryMarshal.Cast<Fixed64, long>(left),
+            MemoryMarshal.Cast<Fixed64, long>(right),
+            MemoryMarshal.Cast<Fixed64, long>(values));
+
+    /// <summary>Subtract Q32.32 batches with saturation to [Fixed64.FromRaw(long.MinValue), Fixed64.FromRaw(long.MaxValue)].</summary>
+    public static BatchArithmeticError TrySubtractSaturateBatch(ReadOnlySpan<Fixed64> left, ReadOnlySpan<Fixed64> right,
+        Span<Fixed64> values) =>
+        SafeInteger.TrySubtractSaturateBatch(
+            MemoryMarshal.Cast<Fixed64, long>(left),
+            MemoryMarshal.Cast<Fixed64, long>(right),
+            MemoryMarshal.Cast<Fixed64, long>(values));
+
+    /// <summary>Multiply Q32.32 batches using exact Int128 quantization with per-lane status and buffer contract validation.</summary>
+    public static BatchArithmeticError TryMultiplyBatch(ReadOnlySpan<Fixed64> left, ReadOnlySpan<Fixed64> right,
+        Span<Fixed64> values, Span<ArithmeticError> errors, FixedRounding rounding = FixedRounding.Exact)
+    {
+        if (left.Length != right.Length) return BatchArithmeticError.LengthMismatch;
+        int count = left.Length;
+        if (count > int.MaxValue / sizeof(long)) return BatchArithmeticError.InputTooLarge;
+        if (values.Length < count || errors.Length < count) return BatchArithmeticError.DestinationTooSmall;
+        Span<Fixed64> writtenValues = values[..count];
+        Span<ArithmeticError> writtenErrors = errors[..count];
+        ReadOnlySpan<byte> leftBytes = MemoryMarshal.AsBytes(left), rightBytes = MemoryMarshal.AsBytes(right);
+        Span<byte> valueBytes = MemoryMarshal.AsBytes(writtenValues), errorBytes = MemoryMarshal.AsBytes(writtenErrors);
+        if (valueBytes.Overlaps(leftBytes) || valueBytes.Overlaps(rightBytes) ||
+            errorBytes.Overlaps(leftBytes) || errorBytes.Overlaps(rightBytes) || valueBytes.Overlaps(errorBytes))
+            return BatchArithmeticError.OverlappingBuffers;
+
+        for (int i = 0; i < count; i++)
+        {
+            var r = Multiply(left[i], right[i], rounding);
+            writtenValues[i] = r.IsSuccess ? r.Value : default;
+            writtenErrors[i] = r.Error;
+        }
+        return BatchArithmeticError.None;
+    }
 
     private static NumericResult<Fixed64> Quantize(Int128 numerator, Int128 denominator, FixedRounding rounding)
     {

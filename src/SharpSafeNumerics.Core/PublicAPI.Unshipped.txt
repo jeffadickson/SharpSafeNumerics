@@ -1,16 +1,9 @@
 #nullable enable
-const SharpSafeNumerics.Fixed64.SerializationWidth = 8 -> int
-override SharpSafeNumerics.Bounded<T, TRange>.Equals(object? obj) -> bool
-override SharpSafeNumerics.Bounded<T, TRange>.GetHashCode() -> int
-override SharpSafeNumerics.Bounded<T, TRange>.ToString() -> string!
-override SharpSafeNumerics.Fixed64.Equals(object? obj) -> bool
-override SharpSafeNumerics.Fixed64.GetHashCode() -> int
-override SharpSafeNumerics.Fixed64.ToString() -> string!
 SharpSafeNumerics.ArithmeticError
 SharpSafeNumerics.ArithmeticError.DivideByZero = 4 -> SharpSafeNumerics.ArithmeticError
 SharpSafeNumerics.ArithmeticError.Inexact = 6 -> SharpSafeNumerics.ArithmeticError
-SharpSafeNumerics.ArithmeticError.None = 1 -> SharpSafeNumerics.ArithmeticError
 SharpSafeNumerics.ArithmeticError.NonFinite = 7 -> SharpSafeNumerics.ArithmeticError
+SharpSafeNumerics.ArithmeticError.None = 1 -> SharpSafeNumerics.ArithmeticError
 SharpSafeNumerics.ArithmeticError.OutOfRange = 5 -> SharpSafeNumerics.ArithmeticError
 SharpSafeNumerics.ArithmeticError.Overflow = 2 -> SharpSafeNumerics.ArithmeticError
 SharpSafeNumerics.ArithmeticError.Underflow = 3 -> SharpSafeNumerics.ArithmeticError
@@ -38,6 +31,8 @@ SharpSafeNumerics.Bounded<T, TRange>.CompareTo(SharpSafeNumerics.Bounded<T, TRan
 SharpSafeNumerics.Bounded<T, TRange>.Equals(SharpSafeNumerics.Bounded<T, TRange> other) -> bool
 SharpSafeNumerics.Bounded<T, TRange>.IsValid.get -> bool
 SharpSafeNumerics.Bounded<T, TRange>.TryAdd(T delta, out SharpSafeNumerics.Bounded<T, TRange> value) -> SharpSafeNumerics.ArithmeticError
+SharpSafeNumerics.Bounded<T, TRange>.TryFormat(System.Span<byte> utf8Destination, out int bytesWritten) -> bool
+SharpSafeNumerics.Bounded<T, TRange>.TryFormat(System.Span<char> destination, out int charsWritten) -> bool
 SharpSafeNumerics.Bounded<T, TRange>.TryGetValue(out T value) -> bool
 SharpSafeNumerics.Bounded<T, TRange>.TrySubtract(T delta, out SharpSafeNumerics.Bounded<T, TRange> value) -> SharpSafeNumerics.ArithmeticError
 SharpSafeNumerics.Bounded<T, TRange>.Value.get -> T
@@ -48,10 +43,16 @@ SharpSafeNumerics.BoundedFixedAttribute.DefaultPolicy.set -> void
 SharpSafeNumerics.BoundedFixedAttribute.Endianness.get -> SharpSafeNumerics.IntegerEndianness
 SharpSafeNumerics.BoundedFixedAttribute.Endianness.set -> void
 SharpSafeNumerics.BoundedFixedAttribute.FractionalBits.get -> int
+SharpSafeNumerics.BoundedFixedAttribute.GenerateJsonConverter.get -> bool
+SharpSafeNumerics.BoundedFixedAttribute.GenerateJsonConverter.set -> void
 SharpSafeNumerics.BoundedFixedAttribute.MaximumRaw.get -> long
 SharpSafeNumerics.BoundedFixedAttribute.MinimumRaw.get -> long
+SharpSafeNumerics.BoundedFixedAttribute.OverflowPolicy.get -> SharpSafeNumerics.ArithmeticPolicy
+SharpSafeNumerics.BoundedFixedAttribute.OverflowPolicy.set -> void
 SharpSafeNumerics.BoundedFixedAttribute.Unit.get -> string?
 SharpSafeNumerics.BoundedFixedAttribute.Unit.set -> void
+SharpSafeNumerics.BoundedFixedAttribute.WrapWithinDomain.get -> bool
+SharpSafeNumerics.BoundedFixedAttribute.WrapWithinDomain.set -> void
 SharpSafeNumerics.BoundedIntegerAttribute
 SharpSafeNumerics.BoundedIntegerAttribute.BoundedIntegerAttribute(System.Type! storageType, string! minimum, string! maximum) -> void
 SharpSafeNumerics.BoundedIntegerAttribute.DefaultPolicy.get -> SharpSafeNumerics.DefaultValuePolicy
@@ -81,8 +82,11 @@ SharpSafeNumerics.Fixed64.CompareTo(SharpSafeNumerics.Fixed64 other) -> int
 SharpSafeNumerics.Fixed64.Equals(SharpSafeNumerics.Fixed64 other) -> bool
 SharpSafeNumerics.Fixed64.Fixed64() -> void
 SharpSafeNumerics.Fixed64.RawValue.get -> long
+SharpSafeNumerics.Fixed64.TryFormat(System.Span<byte> utf8Destination, out int bytesWritten) -> bool
 SharpSafeNumerics.Fixed64.TryFormat(System.Span<char> destination, out int charsWritten) -> bool
 SharpSafeNumerics.Fixed64.TryWrite(System.Span<byte> destination, SharpSafeNumerics.IntegerEndianness endianness, out int bytesWritten) -> bool
+SharpSafeNumerics.Fixed64JsonConverter
+SharpSafeNumerics.Fixed64JsonConverter.Fixed64JsonConverter() -> void
 SharpSafeNumerics.FixedRounding
 SharpSafeNumerics.FixedRounding.AwayFromZero = 5 -> SharpSafeNumerics.FixedRounding
 SharpSafeNumerics.FixedRounding.Ceiling = 4 -> SharpSafeNumerics.FixedRounding
@@ -90,15 +94,15 @@ SharpSafeNumerics.FixedRounding.Exact = 0 -> SharpSafeNumerics.FixedRounding
 SharpSafeNumerics.FixedRounding.Floor = 3 -> SharpSafeNumerics.FixedRounding
 SharpSafeNumerics.FixedRounding.ToEven = 1 -> SharpSafeNumerics.FixedRounding
 SharpSafeNumerics.FixedRounding.ToZero = 2 -> SharpSafeNumerics.FixedRounding
+SharpSafeNumerics.IStaticIntegerRange<T>
+SharpSafeNumerics.IStaticIntegerRange<T>.Maximum.get -> T
+SharpSafeNumerics.IStaticIntegerRange<T>.Minimum.get -> T
 SharpSafeNumerics.IntegerEndianness
 SharpSafeNumerics.IntegerEndianness.BigEndian = 1 -> SharpSafeNumerics.IntegerEndianness
 SharpSafeNumerics.IntegerEndianness.LittleEndian = 0 -> SharpSafeNumerics.IntegerEndianness
 SharpSafeNumerics.IntegerTextPolicy
 SharpSafeNumerics.IntegerTextPolicy.InvariantDecimal = 0 -> SharpSafeNumerics.IntegerTextPolicy
 SharpSafeNumerics.IntegerTextPolicy.InvariantHexadecimal = 1 -> SharpSafeNumerics.IntegerTextPolicy
-SharpSafeNumerics.IStaticIntegerRange<T>
-SharpSafeNumerics.IStaticIntegerRange<T>.Maximum.get -> T
-SharpSafeNumerics.IStaticIntegerRange<T>.Minimum.get -> T
 SharpSafeNumerics.NumericResult<T>
 SharpSafeNumerics.NumericResult<T>.Error.get -> SharpSafeNumerics.ArithmeticError
 SharpSafeNumerics.NumericResult<T>.IsSuccess.get -> bool
@@ -109,28 +113,45 @@ SharpSafeNumerics.SafeFixed
 SharpSafeNumerics.SafeInteger
 SharpSafeNumerics.StrictNumericAttribute
 SharpSafeNumerics.StrictNumericAttribute.StrictNumericAttribute() -> void
+const SharpSafeNumerics.Fixed64.SerializationWidth = 8 -> int
+override SharpSafeNumerics.Bounded<T, TRange>.Equals(object? obj) -> bool
+override SharpSafeNumerics.Bounded<T, TRange>.GetHashCode() -> int
+override SharpSafeNumerics.Bounded<T, TRange>.ToString() -> string!
+override SharpSafeNumerics.Fixed64.Equals(object? obj) -> bool
+override SharpSafeNumerics.Fixed64.GetHashCode() -> int
+override SharpSafeNumerics.Fixed64.ToString() -> string!
+override SharpSafeNumerics.Fixed64JsonConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> SharpSafeNumerics.Fixed64
+override SharpSafeNumerics.Fixed64JsonConverter.ReadAsPropertyName(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> SharpSafeNumerics.Fixed64
+override SharpSafeNumerics.Fixed64JsonConverter.Write(System.Text.Json.Utf8JsonWriter! writer, SharpSafeNumerics.Fixed64 value, System.Text.Json.JsonSerializerOptions! options) -> void
+override SharpSafeNumerics.Fixed64JsonConverter.WriteAsPropertyName(System.Text.Json.Utf8JsonWriter! writer, SharpSafeNumerics.Fixed64 value, System.Text.Json.JsonSerializerOptions! options) -> void
+static SharpSafeNumerics.Bounded<T, TRange>.TryCreate(T input, out SharpSafeNumerics.Bounded<T, TRange> value) -> SharpSafeNumerics.ArithmeticError
+static SharpSafeNumerics.Bounded<T, TRange>.explicit operator T(SharpSafeNumerics.Bounded<T, TRange> value) -> T
 static SharpSafeNumerics.Bounded<T, TRange>.operator !=(SharpSafeNumerics.Bounded<T, TRange> left, SharpSafeNumerics.Bounded<T, TRange> right) -> bool
 static SharpSafeNumerics.Bounded<T, TRange>.operator <(SharpSafeNumerics.Bounded<T, TRange> left, SharpSafeNumerics.Bounded<T, TRange> right) -> bool
 static SharpSafeNumerics.Bounded<T, TRange>.operator <=(SharpSafeNumerics.Bounded<T, TRange> left, SharpSafeNumerics.Bounded<T, TRange> right) -> bool
 static SharpSafeNumerics.Bounded<T, TRange>.operator ==(SharpSafeNumerics.Bounded<T, TRange> left, SharpSafeNumerics.Bounded<T, TRange> right) -> bool
 static SharpSafeNumerics.Bounded<T, TRange>.operator >(SharpSafeNumerics.Bounded<T, TRange> left, SharpSafeNumerics.Bounded<T, TRange> right) -> bool
 static SharpSafeNumerics.Bounded<T, TRange>.operator >=(SharpSafeNumerics.Bounded<T, TRange> left, SharpSafeNumerics.Bounded<T, TRange> right) -> bool
-static SharpSafeNumerics.Bounded<T, TRange>.TryCreate(T input, out SharpSafeNumerics.Bounded<T, TRange> value) -> SharpSafeNumerics.ArithmeticError
 static SharpSafeNumerics.Fixed64.FromRaw(long rawValue) -> SharpSafeNumerics.Fixed64
+static SharpSafeNumerics.Fixed64.TryParse(System.ReadOnlySpan<byte> utf8Text, out SharpSafeNumerics.Fixed64 result) -> bool
+static SharpSafeNumerics.Fixed64.TryParse(System.ReadOnlySpan<char> s, out SharpSafeNumerics.Fixed64 result) -> bool
+static SharpSafeNumerics.Fixed64.TryRead(System.ReadOnlySpan<byte> source, SharpSafeNumerics.IntegerEndianness endianness, out SharpSafeNumerics.Fixed64 value) -> bool
+static SharpSafeNumerics.Fixed64.explicit operator decimal(SharpSafeNumerics.Fixed64 value) -> decimal
+static SharpSafeNumerics.Fixed64.explicit operator double(SharpSafeNumerics.Fixed64 value) -> double
+static SharpSafeNumerics.Fixed64.explicit operator long(SharpSafeNumerics.Fixed64 value) -> long
 static SharpSafeNumerics.Fixed64.operator !=(SharpSafeNumerics.Fixed64 left, SharpSafeNumerics.Fixed64 right) -> bool
 static SharpSafeNumerics.Fixed64.operator <(SharpSafeNumerics.Fixed64 left, SharpSafeNumerics.Fixed64 right) -> bool
 static SharpSafeNumerics.Fixed64.operator <=(SharpSafeNumerics.Fixed64 left, SharpSafeNumerics.Fixed64 right) -> bool
 static SharpSafeNumerics.Fixed64.operator ==(SharpSafeNumerics.Fixed64 left, SharpSafeNumerics.Fixed64 right) -> bool
 static SharpSafeNumerics.Fixed64.operator >(SharpSafeNumerics.Fixed64 left, SharpSafeNumerics.Fixed64 right) -> bool
 static SharpSafeNumerics.Fixed64.operator >=(SharpSafeNumerics.Fixed64 left, SharpSafeNumerics.Fixed64 right) -> bool
-static SharpSafeNumerics.Fixed64.TryParse(System.ReadOnlySpan<char> s, out SharpSafeNumerics.Fixed64 result) -> bool
-static SharpSafeNumerics.Fixed64.TryRead(System.ReadOnlySpan<byte> source, SharpSafeNumerics.IntegerEndianness endianness, out SharpSafeNumerics.Fixed64 value) -> bool
 static SharpSafeNumerics.NumericResult<T>.Fail(SharpSafeNumerics.ArithmeticError error) -> SharpSafeNumerics.NumericResult<T>
 static SharpSafeNumerics.NumericResult<T>.Ok(T value) -> SharpSafeNumerics.NumericResult<T>
 static SharpSafeNumerics.SafeFixed.Abs(SharpSafeNumerics.Fixed64 value) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Fixed64>
 static SharpSafeNumerics.SafeFixed.Add(SharpSafeNumerics.Fixed64 left, SharpSafeNumerics.Fixed64 right) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Fixed64>
 static SharpSafeNumerics.SafeFixed.Clamp(SharpSafeNumerics.Fixed64 value, SharpSafeNumerics.Fixed64 minimum, SharpSafeNumerics.Fixed64 maximum) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Fixed64>
 static SharpSafeNumerics.SafeFixed.Divide(SharpSafeNumerics.Fixed64 left, SharpSafeNumerics.Fixed64 right, SharpSafeNumerics.FixedRounding rounding = SharpSafeNumerics.FixedRounding.Exact) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Fixed64>
+static SharpSafeNumerics.SafeFixed.FromDecimal(decimal value, SharpSafeNumerics.FixedRounding rounding = SharpSafeNumerics.FixedRounding.Exact) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Fixed64>
 static SharpSafeNumerics.SafeFixed.FromInt64(long value) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Fixed64>
 static SharpSafeNumerics.SafeFixed.FromRatio(long numerator, long denominator, SharpSafeNumerics.FixedRounding rounding = SharpSafeNumerics.FixedRounding.Exact) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Fixed64>
 static SharpSafeNumerics.SafeFixed.Max(SharpSafeNumerics.Fixed64 left, SharpSafeNumerics.Fixed64 right) -> SharpSafeNumerics.Fixed64
@@ -140,13 +161,19 @@ static SharpSafeNumerics.SafeFixed.Negate(SharpSafeNumerics.Fixed64 value) -> Sh
 static SharpSafeNumerics.SafeFixed.Parse(System.ReadOnlySpan<char> text, SharpSafeNumerics.FixedRounding rounding = SharpSafeNumerics.FixedRounding.Exact) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Fixed64>
 static SharpSafeNumerics.SafeFixed.Sqrt(SharpSafeNumerics.Fixed64 value, SharpSafeNumerics.FixedRounding rounding = SharpSafeNumerics.FixedRounding.Exact) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Fixed64>
 static SharpSafeNumerics.SafeFixed.Subtract(SharpSafeNumerics.Fixed64 left, SharpSafeNumerics.Fixed64 right) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Fixed64>
+static SharpSafeNumerics.SafeFixed.ToDecimal(SharpSafeNumerics.Fixed64 value, SharpSafeNumerics.FixedRounding rounding = SharpSafeNumerics.FixedRounding.Exact) -> SharpSafeNumerics.NumericResult<decimal>
+static SharpSafeNumerics.SafeFixed.ToDouble(SharpSafeNumerics.Fixed64 value) -> double
 static SharpSafeNumerics.SafeFixed.ToInt64(SharpSafeNumerics.Fixed64 value, SharpSafeNumerics.FixedRounding rounding = SharpSafeNumerics.FixedRounding.Exact) -> SharpSafeNumerics.NumericResult<long>
 static SharpSafeNumerics.SafeFixed.TryAddBatch(System.ReadOnlySpan<SharpSafeNumerics.Fixed64> left, System.ReadOnlySpan<SharpSafeNumerics.Fixed64> right, System.Span<SharpSafeNumerics.Fixed64> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeFixed.TryAddSaturateBatch(System.ReadOnlySpan<SharpSafeNumerics.Fixed64> left, System.ReadOnlySpan<SharpSafeNumerics.Fixed64> right, System.Span<SharpSafeNumerics.Fixed64> values) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeFixed.TryMultiplyBatch(System.ReadOnlySpan<SharpSafeNumerics.Fixed64> left, System.ReadOnlySpan<SharpSafeNumerics.Fixed64> right, System.Span<SharpSafeNumerics.Fixed64> values, System.Span<SharpSafeNumerics.ArithmeticError> errors, SharpSafeNumerics.FixedRounding rounding = SharpSafeNumerics.FixedRounding.Exact) -> SharpSafeNumerics.BatchArithmeticError
 static SharpSafeNumerics.SafeFixed.TrySubtractBatch(System.ReadOnlySpan<SharpSafeNumerics.Fixed64> left, System.ReadOnlySpan<SharpSafeNumerics.Fixed64> right, System.Span<SharpSafeNumerics.Fixed64> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeFixed.TrySubtractSaturateBatch(System.ReadOnlySpan<SharpSafeNumerics.Fixed64> left, System.ReadOnlySpan<SharpSafeNumerics.Fixed64> right, System.Span<SharpSafeNumerics.Fixed64> values) -> SharpSafeNumerics.BatchArithmeticError
 static SharpSafeNumerics.SafeInteger.Add<T>(T left, T right, SharpSafeNumerics.ArithmeticPolicy policy = SharpSafeNumerics.ArithmeticPolicy.Reject) -> SharpSafeNumerics.NumericResult<T>
 static SharpSafeNumerics.SafeInteger.AddBatch(System.ReadOnlySpan<int> left, System.ReadOnlySpan<int> right, System.Span<int> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticResult
 static SharpSafeNumerics.SafeInteger.AddBatch(System.ReadOnlySpan<long> left, System.ReadOnlySpan<long> right, System.Span<long> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticResult
 static SharpSafeNumerics.SafeInteger.AddBatch(System.ReadOnlySpan<uint> left, System.ReadOnlySpan<uint> right, System.Span<uint> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticResult
+static SharpSafeNumerics.SafeInteger.AddBatch(System.ReadOnlySpan<ulong> left, System.ReadOnlySpan<ulong> right, System.Span<ulong> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticResult
 static SharpSafeNumerics.SafeInteger.BatchAddVectorWidth.get -> int
 static SharpSafeNumerics.SafeInteger.Divide<T>(T left, T right, SharpSafeNumerics.ArithmeticPolicy policy = SharpSafeNumerics.ArithmeticPolicy.Reject) -> SharpSafeNumerics.NumericResult<T>
 static SharpSafeNumerics.SafeInteger.Multiply<T>(T left, T right, SharpSafeNumerics.ArithmeticPolicy policy = SharpSafeNumerics.ArithmeticPolicy.Reject) -> SharpSafeNumerics.NumericResult<T>
@@ -156,16 +183,29 @@ static SharpSafeNumerics.SafeInteger.Subtract<T>(T left, T right, SharpSafeNumer
 static SharpSafeNumerics.SafeInteger.SubtractBatch(System.ReadOnlySpan<int> left, System.ReadOnlySpan<int> right, System.Span<int> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticResult
 static SharpSafeNumerics.SafeInteger.SubtractBatch(System.ReadOnlySpan<long> left, System.ReadOnlySpan<long> right, System.Span<long> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticResult
 static SharpSafeNumerics.SafeInteger.SubtractBatch(System.ReadOnlySpan<uint> left, System.ReadOnlySpan<uint> right, System.Span<uint> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticResult
+static SharpSafeNumerics.SafeInteger.SubtractBatch(System.ReadOnlySpan<ulong> left, System.ReadOnlySpan<ulong> right, System.Span<ulong> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticResult
 static SharpSafeNumerics.SafeInteger.TryAbs<T>(T input, out T value) -> SharpSafeNumerics.ArithmeticError
 static SharpSafeNumerics.SafeInteger.TryAdd<T>(T left, T right, out T value) -> SharpSafeNumerics.ArithmeticError
+static SharpSafeNumerics.SafeInteger.TryAddBatch(System.ReadOnlySpan<byte> left, System.ReadOnlySpan<byte> right, System.Span<byte> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
 static SharpSafeNumerics.SafeInteger.TryAddBatch(System.ReadOnlySpan<int> left, System.ReadOnlySpan<int> right, System.Span<int> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
 static SharpSafeNumerics.SafeInteger.TryAddBatch(System.ReadOnlySpan<long> left, System.ReadOnlySpan<long> right, System.Span<long> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeInteger.TryAddBatch(System.ReadOnlySpan<sbyte> left, System.ReadOnlySpan<sbyte> right, System.Span<sbyte> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeInteger.TryAddBatch(System.ReadOnlySpan<short> left, System.ReadOnlySpan<short> right, System.Span<short> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
 static SharpSafeNumerics.SafeInteger.TryAddBatch(System.ReadOnlySpan<uint> left, System.ReadOnlySpan<uint> right, System.Span<uint> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeInteger.TryAddBatch(System.ReadOnlySpan<ulong> left, System.ReadOnlySpan<ulong> right, System.Span<ulong> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeInteger.TryAddBatch(System.ReadOnlySpan<ushort> left, System.ReadOnlySpan<ushort> right, System.Span<ushort> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeInteger.TryAddSaturateBatch(System.ReadOnlySpan<byte> left, System.ReadOnlySpan<byte> right, System.Span<byte> values) -> SharpSafeNumerics.BatchArithmeticError
 static SharpSafeNumerics.SafeInteger.TryAddSaturateBatch(System.ReadOnlySpan<int> left, System.ReadOnlySpan<int> right, System.Span<int> values) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeInteger.TryAddSaturateBatch(System.ReadOnlySpan<long> left, System.ReadOnlySpan<long> right, System.Span<long> values) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeInteger.TryAddSaturateBatch(System.ReadOnlySpan<sbyte> left, System.ReadOnlySpan<sbyte> right, System.Span<sbyte> values) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeInteger.TryAddSaturateBatch(System.ReadOnlySpan<short> left, System.ReadOnlySpan<short> right, System.Span<short> values) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeInteger.TryAddSaturateBatch(System.ReadOnlySpan<uint> left, System.ReadOnlySpan<uint> right, System.Span<uint> values) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeInteger.TryAddSaturateBatch(System.ReadOnlySpan<ulong> left, System.ReadOnlySpan<ulong> right, System.Span<ulong> values) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeInteger.TryAddSaturateBatch(System.ReadOnlySpan<ushort> left, System.ReadOnlySpan<ushort> right, System.Span<ushort> values) -> SharpSafeNumerics.BatchArithmeticError
 static SharpSafeNumerics.SafeInteger.TryClamp<T>(T input, T minimum, T maximum, out T value) -> SharpSafeNumerics.ArithmeticError
 static SharpSafeNumerics.SafeInteger.TryConvert<TFrom, TTo>(TFrom input, out TTo value) -> SharpSafeNumerics.ArithmeticError
-static SharpSafeNumerics.SafeInteger.TryDivide<T>(T left, T right, out T value) -> SharpSafeNumerics.ArithmeticError
 static SharpSafeNumerics.SafeInteger.TryDivRem<T>(T left, T right, out T quotient, out T remainder) -> SharpSafeNumerics.ArithmeticError
+static SharpSafeNumerics.SafeInteger.TryDivide<T>(T left, T right, out T value) -> SharpSafeNumerics.ArithmeticError
 static SharpSafeNumerics.SafeInteger.TryInRange<T>(T input, T minimum, T maximum, out T value) -> SharpSafeNumerics.ArithmeticError
 static SharpSafeNumerics.SafeInteger.TryMultiply<T>(T left, T right, out T value) -> SharpSafeNumerics.ArithmeticError
 static SharpSafeNumerics.SafeInteger.TryMultiplyBatch(System.ReadOnlySpan<int> left, System.ReadOnlySpan<int> right, System.Span<int> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
@@ -174,7 +214,19 @@ static SharpSafeNumerics.SafeInteger.TryRemainder<T>(T left, T right, out T valu
 static SharpSafeNumerics.SafeInteger.TryShiftLeft<T>(T input, int shift, out T value) -> SharpSafeNumerics.ArithmeticError
 static SharpSafeNumerics.SafeInteger.TryShiftRight<T>(T input, int shift, out T value) -> SharpSafeNumerics.ArithmeticError
 static SharpSafeNumerics.SafeInteger.TrySubtract<T>(T left, T right, out T value) -> SharpSafeNumerics.ArithmeticError
+static SharpSafeNumerics.SafeInteger.TrySubtractBatch(System.ReadOnlySpan<byte> left, System.ReadOnlySpan<byte> right, System.Span<byte> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
 static SharpSafeNumerics.SafeInteger.TrySubtractBatch(System.ReadOnlySpan<int> left, System.ReadOnlySpan<int> right, System.Span<int> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
 static SharpSafeNumerics.SafeInteger.TrySubtractBatch(System.ReadOnlySpan<long> left, System.ReadOnlySpan<long> right, System.Span<long> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeInteger.TrySubtractBatch(System.ReadOnlySpan<sbyte> left, System.ReadOnlySpan<sbyte> right, System.Span<sbyte> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeInteger.TrySubtractBatch(System.ReadOnlySpan<short> left, System.ReadOnlySpan<short> right, System.Span<short> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
 static SharpSafeNumerics.SafeInteger.TrySubtractBatch(System.ReadOnlySpan<uint> left, System.ReadOnlySpan<uint> right, System.Span<uint> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeInteger.TrySubtractBatch(System.ReadOnlySpan<ulong> left, System.ReadOnlySpan<ulong> right, System.Span<ulong> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeInteger.TrySubtractBatch(System.ReadOnlySpan<ushort> left, System.ReadOnlySpan<ushort> right, System.Span<ushort> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeInteger.TrySubtractSaturateBatch(System.ReadOnlySpan<byte> left, System.ReadOnlySpan<byte> right, System.Span<byte> values) -> SharpSafeNumerics.BatchArithmeticError
 static SharpSafeNumerics.SafeInteger.TrySubtractSaturateBatch(System.ReadOnlySpan<int> left, System.ReadOnlySpan<int> right, System.Span<int> values) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeInteger.TrySubtractSaturateBatch(System.ReadOnlySpan<long> left, System.ReadOnlySpan<long> right, System.Span<long> values) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeInteger.TrySubtractSaturateBatch(System.ReadOnlySpan<sbyte> left, System.ReadOnlySpan<sbyte> right, System.Span<sbyte> values) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeInteger.TrySubtractSaturateBatch(System.ReadOnlySpan<short> left, System.ReadOnlySpan<short> right, System.Span<short> values) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeInteger.TrySubtractSaturateBatch(System.ReadOnlySpan<uint> left, System.ReadOnlySpan<uint> right, System.Span<uint> values) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeInteger.TrySubtractSaturateBatch(System.ReadOnlySpan<ulong> left, System.ReadOnlySpan<ulong> right, System.Span<ulong> values) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeInteger.TrySubtractSaturateBatch(System.ReadOnlySpan<ushort> left, System.ReadOnlySpan<ushort> right, System.Span<ushort> values) -> SharpSafeNumerics.BatchArithmeticError

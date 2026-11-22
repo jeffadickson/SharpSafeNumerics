@@ -171,6 +171,159 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
         }
         return RoundFast(mag, 1, e, resNeg, minExp, c);
     }
+    private static bool IncrementWide(UInt256 c, UInt256 remainder, UInt256 divisor, bool negative, IeeeDecimalRounding rounding)
+    {
+        if (remainder.IsZero) return false;
+        UInt256 diff = divisor - remainder;
+        return rounding switch
+        {
+            IeeeDecimalRounding.ToNearestEven => remainder > diff || (remainder == diff && c.IsOdd),
+            IeeeDecimalRounding.ToNearestAway => remainder >= diff,
+            IeeeDecimalRounding.TowardPositive => !negative,
+            IeeeDecimalRounding.TowardNegative => negative,
+            _ => false
+        };
+    }
+    internal static IeeeDecimalResult<T> RoundWide(UInt256 n, UInt256 d, int exponent, bool negative, int preferredExponent, IeeeDecimalContext context)
+    {
+        if (n.FitsUInt128 && d.FitsUInt128)
+        {
+            int nD = DecimalUInt128Math.Digits(n.Low128), dD = DecimalUInt128Math.Digits(d.Low128);
+            if (nD <= 37 && dD <= 37)
+            {
+                int adj = nD - dD;
+                if (adj >= 0 ? n.Low128 < d.Low128 * DecimalUInt128Math.Pow10[adj] : n.Low128 * DecimalUInt128Math.Pow10[-adj] < d.Low128) adj--;
+                int q0 = Math.Max(IeeeDecimalCodec<T>.MinExponent, exponent + adj - IeeeDecimalCodec<T>.Precision + 1);
+                int s0 = exponent - q0;
+                if ((s0 >= 0 && nD + s0 <= 38) || (s0 < 0 && (exponent + adj < IeeeDecimalCodec<T>.MinExponent - 1 || dD - s0 <= 38)))
+                    return RoundFast(n.Low128, d.Low128, exponent, negative, preferredExponent, context);
+            }
+        }
+        int p = IeeeDecimalCodec<T>.Precision, min = IeeeDecimalCodec<T>.MinExponent, max = IeeeDecimalCodec<T>.MaxExponent;
+        if (n.IsZero) return SpecialFast(new(negative, 0, Math.Clamp(preferredExponent, min, max)), context);
+        int nDigits = UInt256.Digits(n), dDigits = UInt256.Digits(d);
+        if (nDigits > 76 || dDigits > 76)
+            return Round(n.ToBigInteger(), d.ToBigInteger(), exponent, negative, preferredExponent, context);
+        int adjusted = nDigits - dDigits;
+        if (adjusted >= 0 ? n < UInt256.Multiply(d, UInt256.Pow10[adjusted]) : UInt256.Multiply(n, UInt256.Pow10[-adjusted]) < d) adjusted--;
+        int q = Math.Max(min, exponent + adjusted - p + 1);
+        int scale = exponent - q;
+        UInt128 coeff;
+        bool inexact;
+        bool roundUp;
+        if (scale >= 0)
+        {
+            if (nDigits + scale > 76)
+                return Round(n.ToBigInteger(), d.ToBigInteger(), exponent, negative, preferredExponent, context);
+            UInt256 nn = UInt256.Multiply(n, UInt256.Pow10[scale]);
+            (UInt256 coeffWide, UInt256 rem) = UInt256.DivRem(nn, d);
+            coeff = coeffWide.Low128;
+            inexact = !rem.IsZero;
+            roundUp = IncrementWide(coeffWide, rem, d, negative, context.Rounding);
+        }
+        else
+        {
+            int negScale = -scale;
+            if (exponent + adjusted < min - 1)
+            {
+                coeff = 0;
+                inexact = true;
+                roundUp = (context.Rounding == IeeeDecimalRounding.TowardPositive && !negative) ||
+                          (context.Rounding == IeeeDecimalRounding.TowardNegative && negative);
+            }
+            else if (dDigits + negScale > 76)
+            {
+                return Round(n.ToBigInteger(), d.ToBigInteger(), exponent, negative, preferredExponent, context);
+            }
+            else
+            {
+                UInt256 dd = UInt256.Multiply(d, UInt256.Pow10[negScale]);
+                (UInt256 coeffWide, UInt256 rem) = UInt256.DivRem(n, dd);
+                coeff = coeffWide.Low128;
+                inexact = !rem.IsZero;
+                roundUp = IncrementWide(coeffWide, rem, dd, negative, context.Rounding);
+            }
+        }
+        if (roundUp) coeff++;
+        if (coeff >= DecimalUInt128Math.Pow10[p]) { coeff /= 10; q++; }
+        if (!inexact)
+        {
+            int maxPreferred = Math.Min(preferredExponent, max);
+            while (q < maxPreferred && coeff % 10 == 0) { coeff /= 10; q++; }
+        }
+        if (q > max)
+        {
+            bool infinity = context.Rounding is IeeeDecimalRounding.ToNearestEven or IeeeDecimalRounding.ToNearestAway
+                || context.Rounding == IeeeDecimalRounding.TowardPositive && !negative
+                || context.Rounding == IeeeDecimalRounding.TowardNegative && negative;
+            return SpecialFast(infinity ? new(negative, 0, 0, DecimalKind.Infinity) : new(negative, DecimalUInt128Math.Pow10[p] - 1, max), context, IeeeDecimalFlags.Overflow | IeeeDecimalFlags.Inexact);
+        }
+        var flags = inexact ? IeeeDecimalFlags.Inexact : 0;
+        if (inexact && exponent + adjusted < min + p - 1) flags |= IeeeDecimalFlags.Underflow;
+        return SpecialFast(new(negative, coeff, q), context, flags);
+    }
+    private static IeeeDecimalResult<T> AlignAndAddWide(bool aNeg, UInt256 aCoeff, int aExp, bool bNeg, UInt256 bCoeff, int bExp, IeeeDecimalContext c)
+    {
+        int minExp = Math.Min(aExp, bExp);
+        if (aCoeff.IsZero && bCoeff.IsZero)
+        {
+            bool zeroNeg = (aNeg && bNeg) || (aNeg != bNeg && c.Rounding == IeeeDecimalRounding.TowardNegative);
+            return RoundFast(0, 1, minExp, zeroNeg, minExp, c);
+        }
+        if (aCoeff.IsZero || bCoeff.IsZero)
+        {
+            bool nzNeg = aCoeff.IsZero ? bNeg : aNeg;
+            UInt256 nzCoeff = aCoeff.IsZero ? bCoeff : aCoeff;
+            int nzExp = aCoeff.IsZero ? bExp : aExp;
+            int shift = Math.Min(nzExp - minExp, Math.Max(0, IeeeDecimalCodec<T>.Precision - UInt256.Digits(nzCoeff)));
+            if (shift > 0) { nzCoeff = UInt256.Multiply(nzCoeff, UInt256.Pow10[shift]); nzExp -= shift; }
+            return RoundWide(nzCoeff, UInt256.One, nzExp, nzNeg, minExp, c);
+        }
+        int aDigits = UInt256.Digits(aCoeff);
+        int bDigits = UInt256.Digits(bCoeff);
+        int aHigh = aExp + aDigits - 1;
+        int bHigh = bExp + bDigits - 1;
+        if (bHigh > aHigh)
+        {
+            (aNeg, bNeg) = (bNeg, aNeg);
+            (aCoeff, bCoeff) = (bCoeff, aCoeff);
+            (aExp, bExp) = (bExp, aExp);
+            (aDigits, bDigits) = (bDigits, aDigits);
+            (aHigh, bHigh) = (bHigh, aHigh);
+        }
+        int cutoff = Math.Min(aExp, Math.Max(IeeeDecimalCodec<T>.MinExponent, aHigh - IeeeDecimalCodec<T>.Precision + 1) - 3);
+        if (bHigh < cutoff)
+        {
+            bCoeff = UInt256.One;
+            bExp = cutoff - 1;
+            bDigits = 1;
+        }
+        int e = Math.Min(aExp, bExp);
+        int aShift = aExp - e;
+        int bShift = bExp - e;
+        if (aDigits + aShift > 76 || bDigits + bShift > 76)
+            return AlignAndAdd(aNeg, aCoeff.ToBigInteger(), aExp, bNeg, bCoeff.ToBigInteger(), bExp, c);
+        UInt256 scaledA = UInt256.Multiply(aCoeff, UInt256.Pow10[aShift]);
+        UInt256 scaledB = UInt256.Multiply(bCoeff, UInt256.Pow10[bShift]);
+        UInt256 mag;
+        bool resNeg;
+        if (aNeg == bNeg)
+        {
+            mag = scaledA + scaledB;
+            resNeg = aNeg;
+        }
+        else if (scaledA >= scaledB)
+        {
+            mag = scaledA - scaledB;
+            resNeg = mag.IsZero ? c.Rounding == IeeeDecimalRounding.TowardNegative : aNeg;
+        }
+        else
+        {
+            mag = scaledB - scaledA;
+            resNeg = bNeg;
+        }
+        return RoundWide(mag, UInt256.One, e, resNeg, minExp, c);
+    }
     private static IeeeDecimalResult<T> Invalid(IeeeDecimalContext c) => Finish(IeeeDecimalCodec<T>.Encode(new(false, 0, 0, DecimalKind.QuietNaN)), IeeeDecimalFlags.Invalid, c);
     private static IeeeDecimalResult<T> Special(DecimalParts p, IeeeDecimalContext c, IeeeDecimalFlags flags = 0) => Finish(IeeeDecimalCodec<T>.Encode(p), flags, c);
     private static bool NaN(DecimalParts p) => p.Kind is DecimalKind.QuietNaN or DecimalKind.SignalingNaN;
@@ -278,9 +431,9 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
             if (op == 2) return RoundFast(a.Coefficient * b.Coefficient, 1, a.Exponent + b.Exponent, neg, a.Exponent + b.Exponent, c);
             return AlignAndAddFast(a.Negative, a.Coefficient, a.Exponent, b.Negative, b.Coefficient, b.Exponent, c);
         }
-        if (op == 3) { if (b.Coefficient == 0) return a.Coefficient == 0 ? InvalidFast(c) : SpecialFast(new(neg, 0, 0, DecimalKind.Infinity), c, IeeeDecimalFlags.DivisionByZero); return Round(a.Coefficient, b.Coefficient, a.Exponent - b.Exponent, neg, a.Exponent - b.Exponent, c); }
-        if (op == 2) return Round((BigInteger)a.Coefficient * b.Coefficient, 1, a.Exponent + b.Exponent, neg, a.Exponent + b.Exponent, c);
-        return AlignAndAdd(a.Negative, a.Coefficient, a.Exponent, b.Negative, b.Coefficient, b.Exponent, c);
+        if (op == 3) { if (b.Coefficient == 0) return a.Coefficient == 0 ? InvalidFast(c) : SpecialFast(new(neg, 0, 0, DecimalKind.Infinity), c, IeeeDecimalFlags.DivisionByZero); return RoundWide(a.Coefficient, b.Coefficient, a.Exponent - b.Exponent, neg, a.Exponent - b.Exponent, c); }
+        if (op == 2) return RoundWide(UInt256.MultiplyWide(a.Coefficient, b.Coefficient), UInt256.One, a.Exponent + b.Exponent, neg, a.Exponent + b.Exponent, c);
+        return AlignAndAddWide(a.Negative, a.Coefficient, a.Exponent, b.Negative, b.Coefficient, b.Exponent, c);
     }
     /// <summary>Converts a supported decimal directly with one rounding.</summary>
     public static IeeeDecimalResult<T> Convert<TSource>(TSource value, IeeeDecimalContext context = default) where TSource : struct, IFloatingPointIeee754<TSource>
@@ -299,7 +452,7 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
         if (z.Kind == DecimalKind.Infinity) return SpecialFast(z, context);
         if (typeof(T) != typeof(Decimal128))
             return AlignAndAddFast(a.Negative ^ b.Negative, a.Coefficient * b.Coefficient, a.Exponent + b.Exponent, z.Negative, z.Coefficient, z.Exponent, context);
-        return AlignAndAdd(a.Negative ^ b.Negative, (BigInteger)a.Coefficient * b.Coefficient, a.Exponent + b.Exponent, z.Negative, z.Coefficient, z.Exponent, context);
+        return AlignAndAddWide(a.Negative ^ b.Negative, UInt256.MultiplyWide(a.Coefficient, b.Coefficient), a.Exponent + b.Exponent, z.Negative, z.Coefficient, z.Exponent, context);
     }
     /// <summary>Returns the nearest-even quotient remainder exactly, independent of rounding direction.</summary>
     public static IeeeDecimalResult<T> Remainder(T left, T right, IeeeDecimalContext context = default)
@@ -339,11 +492,40 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
     public static IeeeDecimalResult<T> Quantize(T value, T quantum, IeeeDecimalContext context = default)
     {
         if (!Valid(context)) return IeeeDecimalResult<T>.Fail(ArithmeticError.OutOfRange);
-        var a = IeeeDecimalCodec<T>.Decode(value); var b = IeeeDecimalCodec<T>.Decode(quantum); if (NaN(a) || NaN(b)) return Propagate(context, a, b);
-        if (a.Kind == DecimalKind.Infinity || b.Kind == DecimalKind.Infinity) return a.Kind == b.Kind ? Special(a, context) : Invalid(context);
-        int shift = a.Exponent - b.Exponent; BigInteger n = a.Coefficient, d = 1; if (shift >= 0) n *= Pow(shift); else d = Pow(-shift);
-        var coeff = BigInteger.DivRem(n, d, out var rem); if (Increment(coeff, rem, d, a.Negative, context.Rounding)) coeff++;
-        return Digits(coeff) > IeeeDecimalCodec<T>.Precision ? Invalid(context) : Special(new(a.Negative, coeff, b.Exponent), context, rem.IsZero ? 0 : IeeeDecimalFlags.Inexact);
+        var a = IeeeDecimalCodec<T>.DecodeFast(value); var b = IeeeDecimalCodec<T>.DecodeFast(quantum);
+        if (NaNFast(a) || NaNFast(b)) return PropagateFast(context, a, b);
+        if (a.Kind == DecimalKind.Infinity || b.Kind == DecimalKind.Infinity) return a.Kind == b.Kind ? SpecialFast(a, context) : InvalidFast(context);
+        if (a.Coefficient == 0) return SpecialFast(new(a.Negative, 0, b.Exponent), context);
+        int precision = IeeeDecimalCodec<T>.Precision;
+        int shift = a.Exponent - b.Exponent;
+        if (shift >= 0)
+        {
+            int aDigits = DecimalUInt128Math.Digits(a.Coefficient);
+            if (aDigits + shift > precision) return InvalidFast(context);
+            UInt128 scaled = a.Coefficient * DecimalUInt128Math.Pow10[shift];
+            return SpecialFast(new(a.Negative, scaled, b.Exponent), context);
+        }
+        int negShift = -shift;
+        UInt128 coeff;
+        bool inexact;
+        if (negShift > 35)
+        {
+            coeff = 0;
+            inexact = true;
+            bool up = (context.Rounding == IeeeDecimalRounding.TowardPositive && !a.Negative) ||
+                      (context.Rounding == IeeeDecimalRounding.TowardNegative && a.Negative);
+            if (up) coeff = 1;
+        }
+        else
+        {
+            UInt128 d = DecimalUInt128Math.Pow10[negShift];
+            (coeff, UInt128 rem) = UInt128.DivRem(a.Coefficient, d);
+            inexact = rem != 0;
+            if (IncrementFast(coeff, rem, d, a.Negative, context.Rounding)) coeff++;
+        }
+        return coeff >= DecimalUInt128Math.Pow10[precision]
+            ? InvalidFast(context)
+            : SpecialFast(new(a.Negative, coeff, b.Exponent), context, inexact ? IeeeDecimalFlags.Inexact : 0);
     }
     /// <summary>Square root with exact integer midpoint comparisons and one final rounding.</summary>
     public static IeeeDecimalResult<T> Sqrt(T value, IeeeDecimalContext context = default)

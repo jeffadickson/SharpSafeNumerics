@@ -1,0 +1,56 @@
+name: Publish Interactive Deep Dive
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/interactive-deep-dive.html'
+      - 'eng/DeepDiveEvidence/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+          dotnet-quality: preview
+
+      - name: Verify embedded package fixtures
+        run: dotnet run --project eng/DeepDiveEvidence -c Release -- --verify docs/interactive-deep-dive.html
+
+      - name: Stage GitHub Pages artifact
+        run: |
+          mkdir -p _site
+          cp docs/interactive-deep-dive.html _site/index.html
+          cp docs/interactive-deep-dive.html _site/interactive-deep-dive.html
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
