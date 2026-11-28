@@ -71,6 +71,9 @@ AddIeee<Decimal32>("Decimal32", 8);
 AddIeee<Decimal64>("Decimal64", 16);
 AddIeee<Decimal128>("Decimal128", 32);
 
+// Normalized Rational fixtures: Rational64 (Int64/Int64) and Rational128 (Int128/Int128).
+AddRationalFixtures();
+
 string json = JsonSerializer.Serialize(new { nativeBits = IntPtr.Size * 8, cases });
 if (args.Length == 0) Console.WriteLine(json);
 else if (args is ["--verify", var document])
@@ -147,6 +150,95 @@ void Add<T>(string name) where T : struct, IBinaryInteger<T>, IMinMaxValue<T>
         var status = SafeInteger.TryConvert<Int128, T>(value, out T output);
         cases.Add(new { kind = "conversion", type = name, input = value.ToString(CultureInfo.InvariantCulture),
             status = status.ToString(), value = output.ToString(null, CultureInfo.InvariantCulture) });
+    }
+}
+
+void AddRationalFixtures()
+{
+    Span<byte> wire16 = stackalloc byte[16];
+    Span<byte> wire32 = stackalloc byte[32];
+
+    long p = (long.MaxValue / 3) - 1;
+    while (p % 3 == 0) p--;
+    long d3p = 3 * p;
+    var r64Pairs = new (long an, long ad, long bn, long bd)[]
+    {
+        (1, 3, 1, 6),
+        (-3, 4, 5, 6),
+        (355, 113, 22, 7),
+        (12, -18, 0, -99),
+        (1, d3p, 2, d3p),
+        (9_223_372_036_854_775_783L, 9_223_372_036_854_775_643L, 9_223_372_036_854_775_643L, 9_223_372_036_854_775_783L),
+        (long.MaxValue, 1, 1, 1),
+        (long.MinValue, 1, 1, 1),
+        (5, 7, 0, 1)
+    };
+    foreach (var (an, ad, bn, bd) in r64Pairs)
+    {
+        var a = Rational64.Create(an, ad).Value;
+        var b = Rational64.Create(bn, bd).Value;
+        int cmp = Math.Sign(a.CompareTo(b));
+        foreach (string op in new[] { "Add", "Subtract", "Multiply", "Divide" })
+        {
+            var res = op switch
+            {
+                "Add" => Rational64.Add(a, b),
+                "Subtract" => Rational64.Subtract(a, b),
+                "Multiply" => Rational64.Multiply(a, b),
+                _ => Rational64.Divide(a, b)
+            };
+            string num = "0", den = "0", text = "", hex = "";
+            if (res.TryGetValue(out var rv) && rv.TryGetComponents(out long rn, out long rd))
+            {
+                num = rn.ToString(CultureInfo.InvariantCulture);
+                den = rd.ToString(CultureInfo.InvariantCulture);
+                text = rv.ToString();
+                rv.TryWrite(wire16, IntegerEndianness.BigEndian, out _);
+                hex = Convert.ToHexString(wire16);
+            }
+            cases.Add(new { kind = "rational", backend = "Rational64", op,
+                an = an.ToString(CultureInfo.InvariantCulture), ad = ad.ToString(CultureInfo.InvariantCulture),
+                bn = bn.ToString(CultureInfo.InvariantCulture), bd = bd.ToString(CultureInfo.InvariantCulture),
+                status = res.Error.ToString(), num, den, text, cmp, hex });
+        }
+    }
+
+    Int128 p128 = (Int128.MaxValue / 3) - 1;
+    while (p128 % 3 == 0) p128--;
+    var r128Pairs = new (Int128 an, Int128 ad, Int128 bn, Int128 bd)[]
+    {
+        (Int128.MaxValue - 1, Int128.MaxValue, Int128.MaxValue - 2, Int128.MaxValue - 1),
+        (1, 3 * p128, 2, 3 * p128),
+        (Int128.MinValue, 2, Int128.MaxValue, 1)
+    };
+    foreach (var (an, ad, bn, bd) in r128Pairs)
+    {
+        var a = Rational128.Create(an, ad).Value;
+        var b = Rational128.Create(bn, bd).Value;
+        int cmp = Math.Sign(a.CompareTo(b));
+        foreach (string op in new[] { "Add", "Subtract", "Multiply", "Divide" })
+        {
+            var res = op switch
+            {
+                "Add" => Rational128.Add(a, b),
+                "Subtract" => Rational128.Subtract(a, b),
+                "Multiply" => Rational128.Multiply(a, b),
+                _ => Rational128.Divide(a, b)
+            };
+            string num = "0", den = "0", text = "", hex = "";
+            if (res.TryGetValue(out var rv) && rv.TryGetComponents(out Int128 rn, out Int128 rd))
+            {
+                num = rn.ToString(CultureInfo.InvariantCulture);
+                den = rd.ToString(CultureInfo.InvariantCulture);
+                text = rv.ToString();
+                rv.TryWrite(wire32, IntegerEndianness.BigEndian, out _);
+                hex = Convert.ToHexString(wire32);
+            }
+            cases.Add(new { kind = "rational", backend = "Rational128", op,
+                an = an.ToString(CultureInfo.InvariantCulture), ad = ad.ToString(CultureInfo.InvariantCulture),
+                bn = bn.ToString(CultureInfo.InvariantCulture), bd = bd.ToString(CultureInfo.InvariantCulture),
+                status = res.Error.ToString(), num, den, text, cmp, hex });
+        }
     }
 }
 

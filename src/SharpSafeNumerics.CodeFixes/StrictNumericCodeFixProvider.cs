@@ -254,16 +254,35 @@ public sealed class StrictNumericCodeFixProvider : CodeFixProvider
     {
         var member = node.FirstAncestorOrSelf<MemberAccessExpressionSyntax>();
         if (member is null ||
-            member.Name.Identifier.ValueText is not ("Value" or "RawValue") ||
+            member.Name.Identifier.ValueText is not ("Value" or "RawValue" or "Numerator" or "Denominator") ||
             member.Parent is not EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax { Variables.Count: 1, Parent: LocalDeclarationStatementSyntax declaration } } declarator })
         {
             return;
         }
 
         string receiver = member.Expression.WithoutTrivia().ToFullString();
-        string tryMethod = member.Name.Identifier.ValueText == "RawValue" ? "TryGetRawValue" : "TryGetValue";
         string varName = declarator.Identifier.ValueText;
         string outType = declaration.Declaration.Type.IsVar ? "var" : declaration.Declaration.Type.WithoutTrivia().ToFullString();
+        string propName = member.Name.Identifier.ValueText;
+
+        if (propName is "Numerator" or "Denominator")
+        {
+            string args = propName == "Numerator"
+                ? $"out {outType} {varName}, out _"
+                : $"out _, out {outType} {varName}";
+            var rationalReplacement = SyntaxFactory.ParseStatement(
+                $"bool {varName}Ok = {receiver}.TryGetComponents({args});");
+
+            context.RegisterCodeFix(
+                CodeAction.Create(
+                    title: "Use TryGetComponents",
+                    createChangedDocument: ct => ReplaceStatementAsync(context.Document, declaration, rationalReplacement, ct),
+                    equivalenceKey: "SSN1006_TryGetComponents"),
+                diagnostic);
+            return;
+        }
+
+        string tryMethod = propName == "RawValue" ? "TryGetRawValue" : "TryGetValue";
         var replacement = SyntaxFactory.ParseStatement(
             $"bool {varName}Ok = {receiver}.{tryMethod}(out {outType} {varName});");
 
@@ -278,20 +297,40 @@ public sealed class StrictNumericCodeFixProvider : CodeFixProvider
     private static void RegisterDefaultFix(CodeFixContext context, Diagnostic diagnostic, SyntaxNode node)
     {
         var expr = node.FirstAncestorOrSelf<ExpressionSyntax>();
-        if (expr is null ||
-            expr.Parent is not EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax { Variables.Count: 1, Parent: LocalDeclarationStatementSyntax declaration } } declarator })
-        {
+        if (expr is null)
             return;
+
+        LocalDeclarationStatementSyntax? declaration = null;
+        VariableDeclaratorSyntax? declarator = null;
+        if (expr.Parent is EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax { Variables.Count: 1, Parent: LocalDeclarationStatementSyntax decl } } v })
+        {
+            declaration = decl;
+            declarator = v;
         }
 
         string? typeName = expr switch
         {
             DefaultExpressionSyntax def => def.Type.WithoutTrivia().ToFullString(),
             ObjectCreationExpressionSyntax obj => obj.Type.WithoutTrivia().ToFullString(),
-            _ when !declaration.Declaration.Type.IsVar => declaration.Declaration.Type.WithoutTrivia().ToFullString(),
+            _ when declaration is not null && !declaration.Declaration.Type.IsVar => declaration.Declaration.Type.WithoutTrivia().ToFullString(),
             _ => null
         };
         if (typeName is null)
+            return;
+
+        if (IsRationalTypeName(typeName))
+        {
+            var zeroExpr = SyntaxFactory.ParseExpression($"{typeName}.Zero");
+            context.RegisterCodeFix(
+                CodeAction.Create(
+                    title: $"Initialize with {typeName}.Zero",
+                    createChangedDocument: ct => ReplaceExpressionAsync(context.Document, expr, zeroExpr, ct),
+                    equivalenceKey: "SSN1008_RationalZero"),
+                diagnostic);
+            return;
+        }
+
+        if (declaration is null || declarator is null)
             return;
 
         string varName = declarator.Identifier.ValueText;
@@ -304,6 +343,13 @@ public sealed class StrictNumericCodeFixProvider : CodeFixProvider
                 createChangedDocument: ct => ReplaceStatementAsync(context.Document, declaration, replacement, ct),
                 equivalenceKey: "SSN1008_TryCreate"),
             diagnostic);
+    }
+
+    private static bool IsRationalTypeName(string typeName)
+    {
+        int lastDot = typeName.LastIndexOf('.');
+        string simple = lastDot >= 0 ? typeName.Substring(lastDot + 1) : typeName;
+        return simple is "Rational64" or "Rational128" || simple.StartsWith("Rational<", System.StringComparison.Ordinal);
     }
 
     private static async Task<Document> ReplaceExpressionAsync(

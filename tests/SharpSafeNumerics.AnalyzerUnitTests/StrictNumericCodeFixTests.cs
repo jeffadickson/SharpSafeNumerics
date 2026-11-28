@@ -332,6 +332,72 @@ public sealed class StrictNumericCodeFixTests
         Assert.Contains("var shiftedStatus = SafeInteger.TryShiftLeft(x, n, out int shifted);", fixedCode, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Rational_default_and_raw_components_trigger_SSN1008_and_SSN1006()
+    {
+        const string source = """
+            using SharpSafeNumerics;
+
+            [StrictNumeric]
+            class Consumer
+            {
+                static long Run(Rational64 valid, Rational128 wide, Rational<int> narrow)
+                {
+                    Rational64 a = default;
+                    var b = new Rational128();
+                    Rational<int> c = default(Rational<int>);
+                    long n = valid.Numerator;
+                    long d = valid.Denominator;
+                    var wn = wide.Numerator;
+                    var nd = narrow.Denominator;
+                    return a.IsValid && b.IsValid && c.IsValid && wn == 0 && nd == 0 ? n : d;
+                }
+            }
+            """;
+
+        var diags = await AnalyzeAsync(source, enableSsn1009: false);
+        Assert.Equal(3, diags.Count(d => d.Id == "SSN1008"));
+        Assert.Equal(4, diags.Count(d => d.Id == "SSN1006"));
+    }
+
+    [Fact]
+    public async Task CodeFix_replaces_Rational_SSN1008_with_Zero_and_SSN1006_with_TryGetComponents()
+    {
+        const string defaultSource = """
+            using SharpSafeNumerics;
+
+            [StrictNumeric]
+            class Consumer
+            {
+                static Rational64 Run()
+                {
+                    Rational64 r = default;
+                    return r;
+                }
+            }
+            """;
+
+        var fixedDefault = await ApplyFixAsync(defaultSource, "SSN1008");
+        Assert.Contains("Rational64 r = Rational64.Zero;", fixedDefault, StringComparison.Ordinal);
+
+        const string componentSource = """
+            using SharpSafeNumerics;
+
+            [StrictNumeric]
+            class Consumer
+            {
+                static long Run(Rational64 r)
+                {
+                    long n = r.Numerator;
+                    return n;
+                }
+            }
+            """;
+
+        var fixedComp = await ApplyFixAsync(componentSource, "SSN1006");
+        Assert.Contains("bool nOk = r.TryGetComponents(out long n, out _);", fixedComp, StringComparison.Ordinal);
+    }
+
     private static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(
         string source, bool enableSsn1009, bool runGenerator = false)
     {

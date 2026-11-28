@@ -166,10 +166,12 @@ public sealed class StrictNumericAnalyzer : DiagnosticAnalyzer
                 Report(context, DomainBypassRule, field, field.Field.Name);
                 break;
             case IPropertyReferenceOperation property when
-                property.Property.Name is "Value" or "RawValue" && !InsideNameOf(property) &&
-                (contracts.IsBoundedGeneratedMember(property.Property) &&
-                    !contracts.IsZeroValid(property.Property.ContainingType) ||
-                 property.Property.Name == "Value" && contracts.IsThrowingResultOrBoundedValue(property.Property)):
+                !InsideNameOf(property) && (
+                    property.Property.Name is "Value" or "RawValue" &&
+                    (contracts.IsBoundedGeneratedMember(property.Property) &&
+                        !contracts.IsZeroValid(property.Property.ContainingType) ||
+                     property.Property.Name == "Value" && contracts.IsThrowingResultOrBoundedValue(property.Property)) ||
+                    contracts.IsThrowingRationalProperty(property.Property)):
                 Report(context, DomainBypassRule, property, property.Property.Name);
                 break;
             case IObjectCreationOperation creation:
@@ -280,8 +282,11 @@ public sealed class StrictNumericAnalyzer : DiagnosticAnalyzer
 
     private static void AnalyzeDefault(OperationAnalysisContext context, NumericSymbols contracts, IOperation operation)
     {
-        if (contracts.IsBounded(operation.Type) && !contracts.IsZeroValid(operation.Type))
+        if ((contracts.IsBounded(operation.Type) && !contracts.IsZeroValid(operation.Type)) ||
+            contracts.IsRational(operation.Type))
+        {
             Report(context, InvalidDefaultRule, operation, operation.Type!);
+        }
     }
 
     private static void AnalyzeArithmetic(OperationAnalysisContext context, NumericSymbols contracts, IOperation operation)

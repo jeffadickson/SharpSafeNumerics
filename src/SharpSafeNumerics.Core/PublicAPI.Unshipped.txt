@@ -109,11 +109,69 @@ SharpSafeNumerics.NumericResult<T>.IsSuccess.get -> bool
 SharpSafeNumerics.NumericResult<T>.NumericResult() -> void
 SharpSafeNumerics.NumericResult<T>.TryGetValue(out T value) -> bool
 SharpSafeNumerics.NumericResult<T>.Value.get -> T
+SharpSafeNumerics.Rational128
+SharpSafeNumerics.Rational128.CompareTo(SharpSafeNumerics.Rational128 other) -> int
+SharpSafeNumerics.Rational128.Denominator.get -> System.Int128
+SharpSafeNumerics.Rational128.Equals(SharpSafeNumerics.Rational128 other) -> bool
+SharpSafeNumerics.Rational128.IsValid.get -> bool
+SharpSafeNumerics.Rational128.Numerator.get -> System.Int128
+SharpSafeNumerics.Rational128.Rational128() -> void
+SharpSafeNumerics.Rational128.ToDecimal(SharpSafeNumerics.FixedRounding rounding = SharpSafeNumerics.FixedRounding.Exact) -> SharpSafeNumerics.NumericResult<decimal>
+SharpSafeNumerics.Rational128.ToDouble() -> double
+SharpSafeNumerics.Rational128.ToFixed64(SharpSafeNumerics.FixedRounding rounding = SharpSafeNumerics.FixedRounding.Exact) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Fixed64>
+SharpSafeNumerics.Rational128.ToInt128(SharpSafeNumerics.FixedRounding rounding = SharpSafeNumerics.FixedRounding.Exact) -> SharpSafeNumerics.NumericResult<System.Int128>
+SharpSafeNumerics.Rational128.ToInt64(SharpSafeNumerics.FixedRounding rounding = SharpSafeNumerics.FixedRounding.Exact) -> SharpSafeNumerics.NumericResult<long>
+SharpSafeNumerics.Rational128.TryFormat(System.Span<byte> utf8Destination, out int bytesWritten) -> bool
+SharpSafeNumerics.Rational128.TryFormat(System.Span<char> destination, out int charsWritten) -> bool
+SharpSafeNumerics.Rational128.TryGetComponents(out System.Int128 numerator, out System.Int128 denominator) -> bool
+SharpSafeNumerics.Rational128.TryWrite(System.Span<byte> destination, SharpSafeNumerics.IntegerEndianness endianness, out int bytesWritten) -> bool
+SharpSafeNumerics.Rational128JsonConverter
+SharpSafeNumerics.Rational128JsonConverter.Rational128JsonConverter() -> void
+SharpSafeNumerics.Rational64
+SharpSafeNumerics.Rational64.CompareTo(SharpSafeNumerics.Rational64 other) -> int
+SharpSafeNumerics.Rational64.Denominator.get -> long
+SharpSafeNumerics.Rational64.Equals(SharpSafeNumerics.Rational64 other) -> bool
+SharpSafeNumerics.Rational64.IsValid.get -> bool
+SharpSafeNumerics.Rational64.Numerator.get -> long
+SharpSafeNumerics.Rational64.Rational64() -> void
+SharpSafeNumerics.Rational64.ToDecimal(SharpSafeNumerics.FixedRounding rounding = SharpSafeNumerics.FixedRounding.Exact) -> SharpSafeNumerics.NumericResult<decimal>
+SharpSafeNumerics.Rational64.ToDouble() -> double
+SharpSafeNumerics.Rational64.ToFixed64(SharpSafeNumerics.FixedRounding rounding = SharpSafeNumerics.FixedRounding.Exact) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Fixed64>
+SharpSafeNumerics.Rational64.ToInt64(SharpSafeNumerics.FixedRounding rounding = SharpSafeNumerics.FixedRounding.Exact) -> SharpSafeNumerics.NumericResult<long>
+SharpSafeNumerics.Rational64.TryFormat(System.Span<byte> utf8Destination, out int bytesWritten) -> bool
+SharpSafeNumerics.Rational64.TryFormat(System.Span<char> destination, out int charsWritten) -> bool
+SharpSafeNumerics.Rational64.TryGetComponents(out long numerator, out long denominator) -> bool
+SharpSafeNumerics.Rational64.TryWrite(System.Span<byte> destination, SharpSafeNumerics.IntegerEndianness endianness, out int bytesWritten) -> bool
+SharpSafeNumerics.Rational64JsonConverter
+SharpSafeNumerics.Rational64JsonConverter.Rational64JsonConverter() -> void
+SharpSafeNumerics.Rational<T>
+SharpSafeNumerics.Rational<T>.CompareTo(SharpSafeNumerics.Rational<T> other) -> int
+SharpSafeNumerics.Rational<T>.Denominator.get -> T
+SharpSafeNumerics.Rational<T>.Equals(SharpSafeNumerics.Rational<T> other) -> bool
+SharpSafeNumerics.Rational<T>.IsValid.get -> bool
+SharpSafeNumerics.Rational<T>.Numerator.get -> T
+SharpSafeNumerics.Rational<T>.Rational() -> void
+SharpSafeNumerics.Rational<T>.ToDecimal(SharpSafeNumerics.FixedRounding rounding = SharpSafeNumerics.FixedRounding.Exact) -> SharpSafeNumerics.NumericResult<decimal>
+SharpSafeNumerics.Rational<T>.ToDouble() -> double
+SharpSafeNumerics.Rational<T>.ToFixed64(SharpSafeNumerics.FixedRounding rounding = SharpSafeNumerics.FixedRounding.Exact) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Fixed64>
+SharpSafeNumerics.Rational<T>.ToInt128(SharpSafeNumerics.FixedRounding rounding = SharpSafeNumerics.FixedRounding.Exact) -> SharpSafeNumerics.NumericResult<System.Int128>
+SharpSafeNumerics.Rational<T>.ToInt64(SharpSafeNumerics.FixedRounding rounding = SharpSafeNumerics.FixedRounding.Exact) -> SharpSafeNumerics.NumericResult<long>
+SharpSafeNumerics.Rational<T>.TryFormat(System.Span<byte> utf8Destination, out int bytesWritten) -> bool
+SharpSafeNumerics.Rational<T>.TryFormat(System.Span<char> destination, out int charsWritten) -> bool
+SharpSafeNumerics.Rational<T>.TryGetComponents(out T numerator, out T denominator) -> bool
+SharpSafeNumerics.Rational<T>.TryWrite(System.Span<byte> destination, SharpSafeNumerics.IntegerEndianness endianness, out int bytesWritten) -> bool
+SharpSafeNumerics.RationalJsonConverter<T>
+SharpSafeNumerics.RationalJsonConverter<T>.RationalJsonConverter() -> void
+SharpSafeNumerics.RationalJsonConverterFactory
+SharpSafeNumerics.RationalJsonConverterFactory.RationalJsonConverterFactory() -> void
 SharpSafeNumerics.SafeFixed
 SharpSafeNumerics.SafeInteger
+SharpSafeNumerics.SafeRational
 SharpSafeNumerics.StrictNumericAttribute
 SharpSafeNumerics.StrictNumericAttribute.StrictNumericAttribute() -> void
 const SharpSafeNumerics.Fixed64.SerializationWidth = 8 -> int
+const SharpSafeNumerics.Rational128.SerializationWidth = 32 -> int
+const SharpSafeNumerics.Rational64.SerializationWidth = 16 -> int
 override SharpSafeNumerics.Bounded<T, TRange>.Equals(object? obj) -> bool
 override SharpSafeNumerics.Bounded<T, TRange>.GetHashCode() -> int
 override SharpSafeNumerics.Bounded<T, TRange>.ToString() -> string!
@@ -124,6 +182,29 @@ override SharpSafeNumerics.Fixed64JsonConverter.Read(ref System.Text.Json.Utf8Js
 override SharpSafeNumerics.Fixed64JsonConverter.ReadAsPropertyName(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> SharpSafeNumerics.Fixed64
 override SharpSafeNumerics.Fixed64JsonConverter.Write(System.Text.Json.Utf8JsonWriter! writer, SharpSafeNumerics.Fixed64 value, System.Text.Json.JsonSerializerOptions! options) -> void
 override SharpSafeNumerics.Fixed64JsonConverter.WriteAsPropertyName(System.Text.Json.Utf8JsonWriter! writer, SharpSafeNumerics.Fixed64 value, System.Text.Json.JsonSerializerOptions! options) -> void
+override SharpSafeNumerics.Rational128.Equals(object? obj) -> bool
+override SharpSafeNumerics.Rational128.GetHashCode() -> int
+override SharpSafeNumerics.Rational128.ToString() -> string!
+override SharpSafeNumerics.Rational128JsonConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> SharpSafeNumerics.Rational128
+override SharpSafeNumerics.Rational128JsonConverter.ReadAsPropertyName(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> SharpSafeNumerics.Rational128
+override SharpSafeNumerics.Rational128JsonConverter.Write(System.Text.Json.Utf8JsonWriter! writer, SharpSafeNumerics.Rational128 value, System.Text.Json.JsonSerializerOptions! options) -> void
+override SharpSafeNumerics.Rational128JsonConverter.WriteAsPropertyName(System.Text.Json.Utf8JsonWriter! writer, SharpSafeNumerics.Rational128 value, System.Text.Json.JsonSerializerOptions! options) -> void
+override SharpSafeNumerics.Rational64.Equals(object? obj) -> bool
+override SharpSafeNumerics.Rational64.GetHashCode() -> int
+override SharpSafeNumerics.Rational64.ToString() -> string!
+override SharpSafeNumerics.Rational64JsonConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> SharpSafeNumerics.Rational64
+override SharpSafeNumerics.Rational64JsonConverter.ReadAsPropertyName(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> SharpSafeNumerics.Rational64
+override SharpSafeNumerics.Rational64JsonConverter.Write(System.Text.Json.Utf8JsonWriter! writer, SharpSafeNumerics.Rational64 value, System.Text.Json.JsonSerializerOptions! options) -> void
+override SharpSafeNumerics.Rational64JsonConverter.WriteAsPropertyName(System.Text.Json.Utf8JsonWriter! writer, SharpSafeNumerics.Rational64 value, System.Text.Json.JsonSerializerOptions! options) -> void
+override SharpSafeNumerics.Rational<T>.Equals(object? obj) -> bool
+override SharpSafeNumerics.Rational<T>.GetHashCode() -> int
+override SharpSafeNumerics.Rational<T>.ToString() -> string!
+override SharpSafeNumerics.RationalJsonConverter<T>.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> SharpSafeNumerics.Rational<T>
+override SharpSafeNumerics.RationalJsonConverter<T>.ReadAsPropertyName(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> SharpSafeNumerics.Rational<T>
+override SharpSafeNumerics.RationalJsonConverter<T>.Write(System.Text.Json.Utf8JsonWriter! writer, SharpSafeNumerics.Rational<T> value, System.Text.Json.JsonSerializerOptions! options) -> void
+override SharpSafeNumerics.RationalJsonConverter<T>.WriteAsPropertyName(System.Text.Json.Utf8JsonWriter! writer, SharpSafeNumerics.Rational<T> value, System.Text.Json.JsonSerializerOptions! options) -> void
+override SharpSafeNumerics.RationalJsonConverterFactory.CanConvert(System.Type! typeToConvert) -> bool
+override SharpSafeNumerics.RationalJsonConverterFactory.CreateConverter(System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> System.Text.Json.Serialization.JsonConverter!
 static SharpSafeNumerics.Bounded<T, TRange>.TryCreate(T input, out SharpSafeNumerics.Bounded<T, TRange> value) -> SharpSafeNumerics.ArithmeticError
 static SharpSafeNumerics.Bounded<T, TRange>.explicit operator T(SharpSafeNumerics.Bounded<T, TRange> value) -> T
 static SharpSafeNumerics.Bounded<T, TRange>.operator !=(SharpSafeNumerics.Bounded<T, TRange> left, SharpSafeNumerics.Bounded<T, TRange> right) -> bool
@@ -147,6 +228,103 @@ static SharpSafeNumerics.Fixed64.operator >(SharpSafeNumerics.Fixed64 left, Shar
 static SharpSafeNumerics.Fixed64.operator >=(SharpSafeNumerics.Fixed64 left, SharpSafeNumerics.Fixed64 right) -> bool
 static SharpSafeNumerics.NumericResult<T>.Fail(SharpSafeNumerics.ArithmeticError error) -> SharpSafeNumerics.NumericResult<T>
 static SharpSafeNumerics.NumericResult<T>.Ok(T value) -> SharpSafeNumerics.NumericResult<T>
+static SharpSafeNumerics.Rational128.Abs(SharpSafeNumerics.Rational128 value) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational128>
+static SharpSafeNumerics.Rational128.Add(SharpSafeNumerics.Rational128 left, SharpSafeNumerics.Rational128 right) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational128>
+static SharpSafeNumerics.Rational128.Clamp(SharpSafeNumerics.Rational128 value, SharpSafeNumerics.Rational128 minimum, SharpSafeNumerics.Rational128 maximum) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational128>
+static SharpSafeNumerics.Rational128.Create(System.Int128 numerator, System.Int128 denominator) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational128>
+static SharpSafeNumerics.Rational128.Divide(SharpSafeNumerics.Rational128 left, SharpSafeNumerics.Rational128 right) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational128>
+static SharpSafeNumerics.Rational128.FromDecimal(decimal value) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational128>
+static SharpSafeNumerics.Rational128.FromFixed64(SharpSafeNumerics.Fixed64 value) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational128>
+static SharpSafeNumerics.Rational128.FromInt128(System.Int128 value) -> SharpSafeNumerics.Rational128
+static SharpSafeNumerics.Rational128.Max(SharpSafeNumerics.Rational128 left, SharpSafeNumerics.Rational128 right) -> SharpSafeNumerics.Rational128
+static SharpSafeNumerics.Rational128.Min(SharpSafeNumerics.Rational128 left, SharpSafeNumerics.Rational128 right) -> SharpSafeNumerics.Rational128
+static SharpSafeNumerics.Rational128.Multiply(SharpSafeNumerics.Rational128 left, SharpSafeNumerics.Rational128 right) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational128>
+static SharpSafeNumerics.Rational128.Negate(SharpSafeNumerics.Rational128 value) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational128>
+static SharpSafeNumerics.Rational128.One.get -> SharpSafeNumerics.Rational128
+static SharpSafeNumerics.Rational128.Pow(SharpSafeNumerics.Rational128 value, int exponent) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational128>
+static SharpSafeNumerics.Rational128.Reciprocal(SharpSafeNumerics.Rational128 value) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational128>
+static SharpSafeNumerics.Rational128.Subtract(SharpSafeNumerics.Rational128 left, SharpSafeNumerics.Rational128 right) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational128>
+static SharpSafeNumerics.Rational128.TryCreate(System.Int128 numerator, System.Int128 denominator, out SharpSafeNumerics.Rational128 value) -> SharpSafeNumerics.ArithmeticError
+static SharpSafeNumerics.Rational128.TryParse(System.ReadOnlySpan<byte> utf8Text, out SharpSafeNumerics.Rational128 result) -> bool
+static SharpSafeNumerics.Rational128.TryParse(System.ReadOnlySpan<char> s, out SharpSafeNumerics.Rational128 result) -> bool
+static SharpSafeNumerics.Rational128.TryRead(System.ReadOnlySpan<byte> source, SharpSafeNumerics.IntegerEndianness endianness, out SharpSafeNumerics.Rational128 value) -> bool
+static SharpSafeNumerics.Rational128.Zero.get -> SharpSafeNumerics.Rational128
+static SharpSafeNumerics.Rational128.explicit operator decimal(SharpSafeNumerics.Rational128 value) -> decimal
+static SharpSafeNumerics.Rational128.explicit operator double(SharpSafeNumerics.Rational128 value) -> double
+static SharpSafeNumerics.Rational128.explicit operator long(SharpSafeNumerics.Rational128 value) -> long
+static SharpSafeNumerics.Rational128.implicit operator SharpSafeNumerics.Rational128(SharpSafeNumerics.Rational64 value) -> SharpSafeNumerics.Rational128
+static SharpSafeNumerics.Rational128.implicit operator SharpSafeNumerics.Rational128(SharpSafeNumerics.Rational<System.Int128> value) -> SharpSafeNumerics.Rational128
+static SharpSafeNumerics.Rational128.implicit operator SharpSafeNumerics.Rational<System.Int128>(SharpSafeNumerics.Rational128 value) -> SharpSafeNumerics.Rational<System.Int128>
+static SharpSafeNumerics.Rational128.operator !=(SharpSafeNumerics.Rational128 left, SharpSafeNumerics.Rational128 right) -> bool
+static SharpSafeNumerics.Rational128.operator <(SharpSafeNumerics.Rational128 left, SharpSafeNumerics.Rational128 right) -> bool
+static SharpSafeNumerics.Rational128.operator <=(SharpSafeNumerics.Rational128 left, SharpSafeNumerics.Rational128 right) -> bool
+static SharpSafeNumerics.Rational128.operator ==(SharpSafeNumerics.Rational128 left, SharpSafeNumerics.Rational128 right) -> bool
+static SharpSafeNumerics.Rational128.operator >(SharpSafeNumerics.Rational128 left, SharpSafeNumerics.Rational128 right) -> bool
+static SharpSafeNumerics.Rational128.operator >=(SharpSafeNumerics.Rational128 left, SharpSafeNumerics.Rational128 right) -> bool
+static SharpSafeNumerics.Rational64.Abs(SharpSafeNumerics.Rational64 value) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational64>
+static SharpSafeNumerics.Rational64.Add(SharpSafeNumerics.Rational64 left, SharpSafeNumerics.Rational64 right) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational64>
+static SharpSafeNumerics.Rational64.Clamp(SharpSafeNumerics.Rational64 value, SharpSafeNumerics.Rational64 minimum, SharpSafeNumerics.Rational64 maximum) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational64>
+static SharpSafeNumerics.Rational64.Create(long numerator, long denominator) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational64>
+static SharpSafeNumerics.Rational64.Divide(SharpSafeNumerics.Rational64 left, SharpSafeNumerics.Rational64 right) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational64>
+static SharpSafeNumerics.Rational64.FromDecimal(decimal value) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational64>
+static SharpSafeNumerics.Rational64.FromFixed64(SharpSafeNumerics.Fixed64 value) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational64>
+static SharpSafeNumerics.Rational64.FromInt64(long value) -> SharpSafeNumerics.Rational64
+static SharpSafeNumerics.Rational64.Max(SharpSafeNumerics.Rational64 left, SharpSafeNumerics.Rational64 right) -> SharpSafeNumerics.Rational64
+static SharpSafeNumerics.Rational64.Min(SharpSafeNumerics.Rational64 left, SharpSafeNumerics.Rational64 right) -> SharpSafeNumerics.Rational64
+static SharpSafeNumerics.Rational64.Multiply(SharpSafeNumerics.Rational64 left, SharpSafeNumerics.Rational64 right) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational64>
+static SharpSafeNumerics.Rational64.Negate(SharpSafeNumerics.Rational64 value) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational64>
+static SharpSafeNumerics.Rational64.One.get -> SharpSafeNumerics.Rational64
+static SharpSafeNumerics.Rational64.Pow(SharpSafeNumerics.Rational64 value, int exponent) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational64>
+static SharpSafeNumerics.Rational64.Reciprocal(SharpSafeNumerics.Rational64 value) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational64>
+static SharpSafeNumerics.Rational64.Subtract(SharpSafeNumerics.Rational64 left, SharpSafeNumerics.Rational64 right) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational64>
+static SharpSafeNumerics.Rational64.TryCreate(long numerator, long denominator, out SharpSafeNumerics.Rational64 value) -> SharpSafeNumerics.ArithmeticError
+static SharpSafeNumerics.Rational64.TryParse(System.ReadOnlySpan<byte> utf8Text, out SharpSafeNumerics.Rational64 result) -> bool
+static SharpSafeNumerics.Rational64.TryParse(System.ReadOnlySpan<char> s, out SharpSafeNumerics.Rational64 result) -> bool
+static SharpSafeNumerics.Rational64.TryRead(System.ReadOnlySpan<byte> source, SharpSafeNumerics.IntegerEndianness endianness, out SharpSafeNumerics.Rational64 value) -> bool
+static SharpSafeNumerics.Rational64.Zero.get -> SharpSafeNumerics.Rational64
+static SharpSafeNumerics.Rational64.explicit operator decimal(SharpSafeNumerics.Rational64 value) -> decimal
+static SharpSafeNumerics.Rational64.explicit operator double(SharpSafeNumerics.Rational64 value) -> double
+static SharpSafeNumerics.Rational64.explicit operator long(SharpSafeNumerics.Rational64 value) -> long
+static SharpSafeNumerics.Rational64.implicit operator SharpSafeNumerics.Rational64(SharpSafeNumerics.Rational<long> value) -> SharpSafeNumerics.Rational64
+static SharpSafeNumerics.Rational64.implicit operator SharpSafeNumerics.Rational<long>(SharpSafeNumerics.Rational64 value) -> SharpSafeNumerics.Rational<long>
+static SharpSafeNumerics.Rational64.operator !=(SharpSafeNumerics.Rational64 left, SharpSafeNumerics.Rational64 right) -> bool
+static SharpSafeNumerics.Rational64.operator <(SharpSafeNumerics.Rational64 left, SharpSafeNumerics.Rational64 right) -> bool
+static SharpSafeNumerics.Rational64.operator <=(SharpSafeNumerics.Rational64 left, SharpSafeNumerics.Rational64 right) -> bool
+static SharpSafeNumerics.Rational64.operator ==(SharpSafeNumerics.Rational64 left, SharpSafeNumerics.Rational64 right) -> bool
+static SharpSafeNumerics.Rational64.operator >(SharpSafeNumerics.Rational64 left, SharpSafeNumerics.Rational64 right) -> bool
+static SharpSafeNumerics.Rational64.operator >=(SharpSafeNumerics.Rational64 left, SharpSafeNumerics.Rational64 right) -> bool
+static SharpSafeNumerics.Rational<T>.Abs(SharpSafeNumerics.Rational<T> value) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational<T>>
+static SharpSafeNumerics.Rational<T>.Add(SharpSafeNumerics.Rational<T> left, SharpSafeNumerics.Rational<T> right) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational<T>>
+static SharpSafeNumerics.Rational<T>.Clamp(SharpSafeNumerics.Rational<T> value, SharpSafeNumerics.Rational<T> minimum, SharpSafeNumerics.Rational<T> maximum) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational<T>>
+static SharpSafeNumerics.Rational<T>.Create(T numerator, T denominator) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational<T>>
+static SharpSafeNumerics.Rational<T>.Divide(SharpSafeNumerics.Rational<T> left, SharpSafeNumerics.Rational<T> right) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational<T>>
+static SharpSafeNumerics.Rational<T>.FromDecimal(decimal value) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational<T>>
+static SharpSafeNumerics.Rational<T>.FromFixed64(SharpSafeNumerics.Fixed64 value) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational<T>>
+static SharpSafeNumerics.Rational<T>.FromInteger(T value) -> SharpSafeNumerics.Rational<T>
+static SharpSafeNumerics.Rational<T>.IsSupportedBackend.get -> bool
+static SharpSafeNumerics.Rational<T>.Max(SharpSafeNumerics.Rational<T> left, SharpSafeNumerics.Rational<T> right) -> SharpSafeNumerics.Rational<T>
+static SharpSafeNumerics.Rational<T>.Min(SharpSafeNumerics.Rational<T> left, SharpSafeNumerics.Rational<T> right) -> SharpSafeNumerics.Rational<T>
+static SharpSafeNumerics.Rational<T>.Multiply(SharpSafeNumerics.Rational<T> left, SharpSafeNumerics.Rational<T> right) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational<T>>
+static SharpSafeNumerics.Rational<T>.Negate(SharpSafeNumerics.Rational<T> value) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational<T>>
+static SharpSafeNumerics.Rational<T>.One.get -> SharpSafeNumerics.Rational<T>
+static SharpSafeNumerics.Rational<T>.Pow(SharpSafeNumerics.Rational<T> value, int exponent) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational<T>>
+static SharpSafeNumerics.Rational<T>.Reciprocal(SharpSafeNumerics.Rational<T> value) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational<T>>
+static SharpSafeNumerics.Rational<T>.SerializationWidth.get -> int
+static SharpSafeNumerics.Rational<T>.Subtract(SharpSafeNumerics.Rational<T> left, SharpSafeNumerics.Rational<T> right) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Rational<T>>
+static SharpSafeNumerics.Rational<T>.TryCreate(T numerator, T denominator, out SharpSafeNumerics.Rational<T> value) -> SharpSafeNumerics.ArithmeticError
+static SharpSafeNumerics.Rational<T>.TryParse(System.ReadOnlySpan<byte> utf8Text, out SharpSafeNumerics.Rational<T> result) -> bool
+static SharpSafeNumerics.Rational<T>.TryParse(System.ReadOnlySpan<char> s, out SharpSafeNumerics.Rational<T> result) -> bool
+static SharpSafeNumerics.Rational<T>.TryRead(System.ReadOnlySpan<byte> source, SharpSafeNumerics.IntegerEndianness endianness, out SharpSafeNumerics.Rational<T> value) -> bool
+static SharpSafeNumerics.Rational<T>.Zero.get -> SharpSafeNumerics.Rational<T>
+static SharpSafeNumerics.Rational<T>.explicit operator decimal(SharpSafeNumerics.Rational<T> value) -> decimal
+static SharpSafeNumerics.Rational<T>.explicit operator double(SharpSafeNumerics.Rational<T> value) -> double
+static SharpSafeNumerics.Rational<T>.explicit operator long(SharpSafeNumerics.Rational<T> value) -> long
+static SharpSafeNumerics.Rational<T>.operator !=(SharpSafeNumerics.Rational<T> left, SharpSafeNumerics.Rational<T> right) -> bool
+static SharpSafeNumerics.Rational<T>.operator <(SharpSafeNumerics.Rational<T> left, SharpSafeNumerics.Rational<T> right) -> bool
+static SharpSafeNumerics.Rational<T>.operator <=(SharpSafeNumerics.Rational<T> left, SharpSafeNumerics.Rational<T> right) -> bool
+static SharpSafeNumerics.Rational<T>.operator ==(SharpSafeNumerics.Rational<T> left, SharpSafeNumerics.Rational<T> right) -> bool
+static SharpSafeNumerics.Rational<T>.operator >(SharpSafeNumerics.Rational<T> left, SharpSafeNumerics.Rational<T> right) -> bool
+static SharpSafeNumerics.Rational<T>.operator >=(SharpSafeNumerics.Rational<T> left, SharpSafeNumerics.Rational<T> right) -> bool
 static SharpSafeNumerics.SafeFixed.Abs(SharpSafeNumerics.Fixed64 value) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Fixed64>
 static SharpSafeNumerics.SafeFixed.Add(SharpSafeNumerics.Fixed64 left, SharpSafeNumerics.Fixed64 right) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Fixed64>
 static SharpSafeNumerics.SafeFixed.Clamp(SharpSafeNumerics.Fixed64 value, SharpSafeNumerics.Fixed64 minimum, SharpSafeNumerics.Fixed64 maximum) -> SharpSafeNumerics.NumericResult<SharpSafeNumerics.Fixed64>
@@ -230,3 +408,28 @@ static SharpSafeNumerics.SafeInteger.TrySubtractSaturateBatch(System.ReadOnlySpa
 static SharpSafeNumerics.SafeInteger.TrySubtractSaturateBatch(System.ReadOnlySpan<uint> left, System.ReadOnlySpan<uint> right, System.Span<uint> values) -> SharpSafeNumerics.BatchArithmeticError
 static SharpSafeNumerics.SafeInteger.TrySubtractSaturateBatch(System.ReadOnlySpan<ulong> left, System.ReadOnlySpan<ulong> right, System.Span<ulong> values) -> SharpSafeNumerics.BatchArithmeticError
 static SharpSafeNumerics.SafeInteger.TrySubtractSaturateBatch(System.ReadOnlySpan<ushort> left, System.ReadOnlySpan<ushort> right, System.Span<ushort> values) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeRational.AddBatch(System.ReadOnlySpan<SharpSafeNumerics.Rational<int>> left, System.ReadOnlySpan<SharpSafeNumerics.Rational<int>> right, System.Span<SharpSafeNumerics.Rational<int>> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticResult
+static SharpSafeNumerics.SafeRational.BatchVectorWidth.get -> int
+static SharpSafeNumerics.SafeRational.DivideBatch(System.ReadOnlySpan<SharpSafeNumerics.Rational<int>> left, System.ReadOnlySpan<SharpSafeNumerics.Rational<int>> right, System.Span<SharpSafeNumerics.Rational<int>> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticResult
+static SharpSafeNumerics.SafeRational.MultiplyBatch(System.ReadOnlySpan<SharpSafeNumerics.Rational<int>> left, System.ReadOnlySpan<SharpSafeNumerics.Rational<int>> right, System.Span<SharpSafeNumerics.Rational<int>> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticResult
+static SharpSafeNumerics.SafeRational.ScaleBatch(System.ReadOnlySpan<SharpSafeNumerics.Rational<int>> input, int factor, System.Span<SharpSafeNumerics.Rational<int>> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticResult
+static SharpSafeNumerics.SafeRational.SubtractBatch(System.ReadOnlySpan<SharpSafeNumerics.Rational<int>> left, System.ReadOnlySpan<SharpSafeNumerics.Rational<int>> right, System.Span<SharpSafeNumerics.Rational<int>> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticResult
+static SharpSafeNumerics.SafeRational.TryAddBatch(System.ReadOnlySpan<SharpSafeNumerics.Rational128> left, System.ReadOnlySpan<SharpSafeNumerics.Rational128> right, System.Span<SharpSafeNumerics.Rational128> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeRational.TryAddBatch(System.ReadOnlySpan<SharpSafeNumerics.Rational64> left, System.ReadOnlySpan<SharpSafeNumerics.Rational64> right, System.Span<SharpSafeNumerics.Rational64> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeRational.TryAddBatch(System.ReadOnlySpan<SharpSafeNumerics.Rational<int>> left, System.ReadOnlySpan<SharpSafeNumerics.Rational<int>> right, System.Span<SharpSafeNumerics.Rational<int>> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeRational.TryAddSameDenominatorBatch(System.ReadOnlySpan<int> leftNumerators, System.ReadOnlySpan<int> rightNumerators, int denominator, System.Span<SharpSafeNumerics.Rational<int>> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeRational.TryAddSameDenominatorBatch(System.ReadOnlySpan<long> leftNumerators, System.ReadOnlySpan<long> rightNumerators, long denominator, System.Span<SharpSafeNumerics.Rational64> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeRational.TryDivideBatch(System.ReadOnlySpan<SharpSafeNumerics.Rational128> left, System.ReadOnlySpan<SharpSafeNumerics.Rational128> right, System.Span<SharpSafeNumerics.Rational128> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeRational.TryDivideBatch(System.ReadOnlySpan<SharpSafeNumerics.Rational64> left, System.ReadOnlySpan<SharpSafeNumerics.Rational64> right, System.Span<SharpSafeNumerics.Rational64> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeRational.TryDivideBatch(System.ReadOnlySpan<SharpSafeNumerics.Rational<int>> left, System.ReadOnlySpan<SharpSafeNumerics.Rational<int>> right, System.Span<SharpSafeNumerics.Rational<int>> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeRational.TryMultiplyBatch(System.ReadOnlySpan<SharpSafeNumerics.Rational128> left, System.ReadOnlySpan<SharpSafeNumerics.Rational128> right, System.Span<SharpSafeNumerics.Rational128> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeRational.TryMultiplyBatch(System.ReadOnlySpan<SharpSafeNumerics.Rational64> left, System.ReadOnlySpan<SharpSafeNumerics.Rational64> right, System.Span<SharpSafeNumerics.Rational64> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeRational.TryMultiplyBatch(System.ReadOnlySpan<SharpSafeNumerics.Rational<int>> left, System.ReadOnlySpan<SharpSafeNumerics.Rational<int>> right, System.Span<SharpSafeNumerics.Rational<int>> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeRational.TryScaleBatch(System.ReadOnlySpan<SharpSafeNumerics.Rational128> input, System.Int128 factor, System.Span<SharpSafeNumerics.Rational128> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeRational.TryScaleBatch(System.ReadOnlySpan<SharpSafeNumerics.Rational64> input, long factor, System.Span<SharpSafeNumerics.Rational64> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeRational.TryScaleBatch(System.ReadOnlySpan<SharpSafeNumerics.Rational<int>> input, int factor, System.Span<SharpSafeNumerics.Rational<int>> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeRational.TrySubtractBatch(System.ReadOnlySpan<SharpSafeNumerics.Rational128> left, System.ReadOnlySpan<SharpSafeNumerics.Rational128> right, System.Span<SharpSafeNumerics.Rational128> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeRational.TrySubtractBatch(System.ReadOnlySpan<SharpSafeNumerics.Rational64> left, System.ReadOnlySpan<SharpSafeNumerics.Rational64> right, System.Span<SharpSafeNumerics.Rational64> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeRational.TrySubtractBatch(System.ReadOnlySpan<SharpSafeNumerics.Rational<int>> left, System.ReadOnlySpan<SharpSafeNumerics.Rational<int>> right, System.Span<SharpSafeNumerics.Rational<int>> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeRational.TrySubtractSameDenominatorBatch(System.ReadOnlySpan<int> leftNumerators, System.ReadOnlySpan<int> rightNumerators, int denominator, System.Span<SharpSafeNumerics.Rational<int>> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError
+static SharpSafeNumerics.SafeRational.TrySubtractSameDenominatorBatch(System.ReadOnlySpan<long> leftNumerators, System.ReadOnlySpan<long> rightNumerators, long denominator, System.Span<SharpSafeNumerics.Rational64> values, System.Span<SharpSafeNumerics.ArithmeticError> errors) -> SharpSafeNumerics.BatchArithmeticError

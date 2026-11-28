@@ -21,6 +21,9 @@ internal sealed class NumericSymbols
     private readonly INamedTypeSymbol? bounded;
     private readonly INamedTypeSymbol? boundedFixed;
     private readonly INamedTypeSymbol? boundedGeneric;
+    private readonly INamedTypeSymbol? rationalGeneric;
+    private readonly INamedTypeSymbol? rational64;
+    private readonly INamedTypeSymbol? rational128;
     private readonly INamedTypeSymbol? arithmeticError;
     private readonly INamedTypeSymbol? batchError;
     private readonly INamedTypeSymbol? batchResult;
@@ -51,6 +54,9 @@ internal sealed class NumericSymbols
         Strict = core?.GetTypeByMetadataName("SharpSafeNumerics.StrictNumericAttribute");
         Result = core?.GetTypeByMetadataName("SharpSafeNumerics.NumericResult`1");
         boundedGeneric = core?.GetTypeByMetadataName("SharpSafeNumerics.Bounded`2");
+        rationalGeneric = core?.GetTypeByMetadataName("SharpSafeNumerics.Rational`1");
+        rational64 = core?.GetTypeByMetadataName("SharpSafeNumerics.Rational64");
+        rational128 = core?.GetTypeByMetadataName("SharpSafeNumerics.Rational128");
         arithmeticError = core?.GetTypeByMetadataName("SharpSafeNumerics.ArithmeticError");
         batchError = core?.GetTypeByMetadataName("SharpSafeNumerics.BatchArithmeticError");
         batchResult = core?.GetTypeByMetadataName("SharpSafeNumerics.BatchArithmeticResult");
@@ -116,6 +122,17 @@ internal sealed class NumericSymbols
             Matches(decimalResult, owner) ||
             Matches(ieeeDecimalResult, owner);
     }
+
+    internal bool IsRational(ITypeSymbol? type)
+    {
+        var unwrapped = UnwrapNullable(type)?.OriginalDefinition;
+        return Matches(rationalGeneric, unwrapped) ||
+            Matches(rational64, unwrapped) ||
+            Matches(rational128, unwrapped);
+    }
+
+    internal bool IsThrowingRationalProperty(IPropertySymbol property) =>
+        property.Name is "Numerator" or "Denominator" && IsRational(property.ContainingType);
 
     internal bool IsAllocatingDecimalHelper(IMethodSymbol method) =>
         method.IsStatic && (

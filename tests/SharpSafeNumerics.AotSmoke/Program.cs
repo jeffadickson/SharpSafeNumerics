@@ -61,12 +61,37 @@ if (SafeFixed.Multiply(Fixed64.FromRaw(long.MaxValue), Fixed64.FromRaw(long.MaxV
 if (SafeFixed.Divide(default, default).Error != ArithmeticError.DivideByZero) return 22;
 if (!VerifyDecimal<Decimal32>() || !VerifyDecimal<Decimal64>() || !VerifyDecimal<Decimal128>()) return 23;
 if (!VerifyIeeeDecimal<Decimal32>() || !VerifyIeeeDecimal<Decimal64>() || !VerifyIeeeDecimal<Decimal128>()) return 24;
+if (!VerifyRationalAot()) return 25;
 Console.WriteLine("Explicit IEEE decimal arithmetic, flags, encodings, conversions, functions and reductions passed Native AOT smoke.");
-Console.WriteLine("Fixed Q32.32 and three safe decimal formats passed Native AOT contract checks.");
+Console.WriteLine("Fixed Q32.32, normalized rationals (Rational<T>/Rational64/Rational128 + SIMD), and three safe decimal formats passed Native AOT contract checks.");
 Console.WriteLine($"Detected batch width: {batchWidth} bits; 257 BigInteger-checked lanes.");
 Console.WriteLine($"AOT oracle: 3,096 type pairs, 52,632 operation/policy outcomes; seed 731922; native width {IntPtr.Size * 8}; Vector256 accelerated {Vector256.IsHardwareAccelerated}.");
 Console.WriteLine("AOT smoke passed.");
 return 0;
+
+static bool VerifyRationalAot()
+{
+    if (default(Rational64).IsValid || default(Rational128).IsValid) return false;
+    if (Rational64.TryCreate(6, -9, out var r64) != ArithmeticError.None || !r64.TryGetComponents(out long n64, out long d64) || n64 != -2 || d64 != 3) return false;
+    var sum64 = Rational64.Add(r64, Rational64.Create(5, 6).Value);
+    if (!sum64.IsSuccess || sum64.Value != Rational64.Create(1, 6).Value) return false;
+    var r128a = Rational128.Create(Int128.MaxValue - 1, Int128.MaxValue).Value;
+    var r128b = Rational128.Create(Int128.MaxValue - 2, Int128.MaxValue - 1).Value;
+    if (!(r128a > r128b)) return false;
+    Span<byte> wire = stackalloc byte[32];
+    if (!r128a.TryWrite(wire, IntegerEndianness.BigEndian, out int bw) || bw != 32) return false;
+    if (!Rational128.TryRead(wire, IntegerEndianness.BigEndian, out var r128Dec) || r128Dec != r128a) return false;
+    Span<Rational<int>> l32 = stackalloc Rational<int>[4] { Rational<int>.Create(1, 2).Value, Rational<int>.Create(2, 3).Value, Rational<int>.Create(-5, 6).Value, Rational<int>.Zero };
+    Span<Rational<int>> r32 = stackalloc Rational<int>[4] { Rational<int>.Create(1, 3).Value, Rational<int>.Create(1, 6).Value, Rational<int>.Create(5, 6).Value, Rational<int>.One };
+    Span<Rational<int>> v32 = stackalloc Rational<int>[4];
+    Span<ArithmeticError> e32 = stackalloc ArithmeticError[4];
+    var bRes = SafeRational.AddBatch(l32, r32, v32, e32);
+    if (!bRes.IsSuccess || bRes.VectorWidthUsed != SafeRational.BatchVectorWidth) return false;
+    return e32[0] == ArithmeticError.None && v32[0] == Rational<int>.Create(5, 6).Value &&
+        e32[1] == ArithmeticError.None && v32[1] == Rational<int>.Create(5, 6).Value &&
+        e32[2] == ArithmeticError.None && v32[2] == Rational<int>.Zero &&
+        e32[3] == ArithmeticError.None && v32[3] == Rational<int>.One;
+}
 
 static bool VerifyDecimal<T>() where T : struct, IFloatingPointIeee754<T>
 {

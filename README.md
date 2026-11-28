@@ -19,6 +19,7 @@ The project is organized as M1–M5; see [milestones](docs/MILESTONES.md). Numer
 - Strict-scope diagnostics SSN1001–SSN1008 with documented static-analysis limits.
 - Int32 batch addition with detected AVX-512 for batches of at least 256 lanes, SIMD256/SIMD128, scalar fallback, per-lane errors and validation before writes.
 - Owned Q32.32 fixed-point arithmetic with explicit rounding, Int128 intermediates and typed failures.
+- Zero-allocation normalized rationals (`Rational<T>` over `int`/`long`/`Int128`, concrete `Rational64` and `Rational128`, and `SafeRational` widening SIMD batches) with fail-closed defaults, Knuth/Boost GCD pre-reduction, stack-only 256-bit intermediates, span/UTF-8/endian/JSON codecs, and `SSN1006`/`SSN1008` analyzer + code-fix enforcement.
 - Optional safe Decimal32/64/128 APIs over .NET 11 built-ins: exact by default, explicit nearest-even acceptance and reported precision loss. Decimal exactness checks may allocate. See [contracts and examples](docs/FIXED_AND_DECIMAL.md).
 - Explicit IEEE decimal operations in the optional Decimal package: five rounding modes, flags/traps, raw encodings, conversions, elementary functions and exact reductions. See the [operation matrix](docs/IEEE_DECIMAL_OPERATION_MATRIX.md) and [bounded qualification](docs/verification/2026-11-18-ieee-decimal.md); full host-environment conformance is not claimed.
 - Referenced SharpUnits [integration example](docs/verification/2026-11-17-sharpunits.md): exact whole-volt admission and real dimensional checks, with no SharpUnits dependency in Core.

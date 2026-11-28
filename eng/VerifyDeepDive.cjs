@@ -17,7 +17,7 @@ async function main(){
     await page.coverage.startJSCoverage();
     await page.goto(pathToFileURL(process.argv[4] ? path.resolve(process.argv[4]) : path.resolve(__dirname,'../docs/interactive-deep-dive.html')).href);
     assert.equal(await page.evaluate(()=>window.demoVerification.passed),true);
-    const fixtures=await page.evaluate(()=>window.demoVerification.count);assert(fixtures>=2659);
+    const fixtures=await page.evaluate(()=>window.demoVerification.count);assert(fixtures>=2707);
     const text=id=>page.locator('#'+id).innerText();
     await page.locator('[data-preset="wide"]').click();
     assert.equal(await text('unchecked-value'),'0');assert.equal(await text('package-status'),'Overflow');
@@ -61,6 +61,11 @@ async function main(){
     await page.selectOption('#d-enc-mode','DPD');assert((await text('d-bid-hex')).includes('DPD'));await page.selectOption('#d-enc-mode','BID');
     await page.locator('input.d-trap[value="Inexact"]').check();assert((await text('d-status')).includes('Trapped'));
     await page.locator('input.d-trap[value="Inexact"]').uncheck();
+    await page.locator('[data-rpreset="prereduce"]').click();assert.equal(await text('r-status'),'Success / ArithmeticError.None');assert((await text('r-naive')).includes('overflows'));
+    await page.locator('[data-rpreset="pidiff"]').click();assert.equal(await text('r-value'),'-1/791');
+    await page.locator('[data-rpreset="div0"]').click();assert.equal(await text('r-status'),'DivideByZero');
+    await page.locator('[data-rpreset="r128cmp"]').click();assert((await text('r-norm')).includes('a > b'));
+    await page.locator('[data-rpreset="basic"]').click();assert.equal(await text('r-value'),'1/2');
     await page.locator('[data-preset="byte"]').click();
     await page.selectOption('#c-type','byte');await page.fill('#c-input','256');
     await page.selectOption('#rule','0');
