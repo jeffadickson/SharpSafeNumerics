@@ -127,6 +127,10 @@ jobs:
         run: dotnet tool run dafny -- verify formal/SafeInteger.dfy --solver-path $(which z3)
       - name: Verify fixed-point rounding model
         run: dotnet tool run dafny -- verify formal/FixedPoint.dfy --solver-path $(which z3)
+      - name: Verify WrapWithinDomain model
+        run: dotnet tool run dafny -- verify formal/WrapWithinDomain.dfy --solver-path $(which z3)
+      - name: Verify normalized rational model
+        run: dotnet tool run dafny -- verify formal/Rational.dfy --solver-path $(which z3)
       - name: Verify and execute decimal coefficient model
         shell: pwsh
         run: ./eng/VerifyDecimalRoundingModel.ps1 -ArtifactDirectory (Join-Path $env:RUNNER_TEMP 'decimal-rounding-model') -SolverPath (Get-Command z3).Source
