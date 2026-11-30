@@ -1,0 +1,425 @@
+// Copyright (c) 2026 Jeff Dickson.
+// SPDX-License-Identifier: MIT
+
+using System.Numerics;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
+using Xunit;
+
+namespace SharpSafeNumerics.UnitTests;
+
+public sealed class BatchMutationKillTests
+{
+    private static bool Supports512Add => Avx512F.IsSupported && Vector512.IsHardwareAccelerated;
+    private static bool Supports512Mul => Avx512DQ.IsSupported && Avx512F.IsSupported && Vector512.IsHardwareAccelerated;
+
+    private static int ExpectedWidth(int count, int elementBytes, int maxWidth, bool multiply = false)
+    {
+        bool can512 = multiply ? Supports512Mul : Supports512Add;
+        int lanes512 = 64 / elementBytes;
+        int lanes256 = 32 / elementBytes;
+        int lanes128 = 16 / elementBytes;
+
+        if (maxWidth >= 512 && count >= 256 && can512 && count >= lanes512)
+            return 512;
+        if (maxWidth >= 256 && Vector256.IsHardwareAccelerated && count >= lanes256)
+            return 256;
+        if (maxWidth >= 128 && Vector128.IsHardwareAccelerated && count >= lanes128)
+            return 128;
+        return 0;
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(4)]
+    [InlineData(7)]
+    [InlineData(8)]
+    [InlineData(13)]
+    [InlineData(255)]
+    [InlineData(256)]
+    [InlineData(269)]
+    public void Int32_BatchCore_AllWidths_AssertVectorWidthAndOracle(int count)
+    {
+        int[] left = new int[count];
+        int[] right = new int[count];
+        int[] vals = new int[count];
+        var errs = new ArithmeticError[count];
+
+        int[] seedsL = [0, 1, -1, int.MaxValue, int.MinValue, int.MaxValue - 5, int.MinValue + 5, 50_000, -50_000, 100];
+        int[] seedsR = [0, 1, -1, 1, -1, 10, -10, 50_000, 50_000, -200];
+        for (int i = 0; i < count; i++)
+        {
+            left[i] = seedsL[i % seedsL.Length];
+            right[i] = seedsR[(i * 3) % seedsR.Length];
+        }
+
+        foreach (int maxWidth in new[] { 512, 256, 128, 0 })
+        {
+            // Add
+            Array.Fill(vals, 12345);
+            Array.Fill(errs, ArithmeticError.Overflow);
+            var rc = SafeInteger.TryAddBatchCore(left, right, vals, errs, maxWidth, out int wAdd);
+            Assert.Equal(BatchArithmeticError.None, rc);
+            Assert.Equal(ExpectedWidth(count, 4, maxWidth), wAdd);
+            for (int i = 0; i < count; i++)
+            {
+                var ee = SafeInteger.TryAdd(left[i], right[i], out int ev);
+                Assert.Equal(ee, errs[i]);
+                Assert.Equal(ev, vals[i]);
+            }
+
+            // Subtract
+            rc = SafeInteger.TrySubtractBatchCore(left, right, vals, errs, maxWidth, out int wSub);
+            Assert.Equal(BatchArithmeticError.None, rc);
+            Assert.Equal(ExpectedWidth(count, 4, maxWidth), wSub);
+            for (int i = 0; i < count; i++)
+            {
+                var ee = SafeInteger.TrySubtract(left[i], right[i], out int ev);
+                Assert.Equal(ee, errs[i]);
+                Assert.Equal(ev, vals[i]);
+            }
+
+            // Multiply
+            rc = SafeInteger.TryMultiplyBatchCore(left, right, vals, errs, maxWidth, out int wMul);
+            Assert.Equal(BatchArithmeticError.None, rc);
+            Assert.Equal(ExpectedWidth(count, 4, maxWidth, multiply: true), wMul);
+            for (int i = 0; i < count; i++)
+            {
+                var ee = SafeInteger.TryMultiply(left[i], right[i], out int ev);
+                Assert.Equal(ee, errs[i]);
+                Assert.Equal(ev, vals[i]);
+            }
+
+            // AddSaturate
+            rc = SafeInteger.TryAddSaturateBatchCore(left, right, vals, maxWidth, out int wAddSat);
+            Assert.Equal(BatchArithmeticError.None, rc);
+            Assert.Equal(ExpectedWidth(count, 4, maxWidth), wAddSat);
+            for (int i = 0; i < count; i++)
+            {
+                long exact = (long)left[i] + right[i];
+                int expected = exact > int.MaxValue ? int.MaxValue : exact < int.MinValue ? int.MinValue : (int)exact;
+                Assert.Equal(expected, vals[i]);
+            }
+
+            // SubtractSaturate
+            rc = SafeInteger.TrySubtractSaturateBatchCore(left, right, vals, maxWidth, out int wSubSat);
+            Assert.Equal(BatchArithmeticError.None, rc);
+            Assert.Equal(ExpectedWidth(count, 4, maxWidth), wSubSat);
+            for (int i = 0; i < count; i++)
+            {
+                long exact = (long)left[i] - right[i];
+                int expected = exact > int.MaxValue ? int.MaxValue : exact < int.MinValue ? int.MinValue : (int)exact;
+                Assert.Equal(expected, vals[i]);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(7)]
+    [InlineData(255)]
+    [InlineData(256)]
+    [InlineData(263)]
+    public void Int64_And_UInt32_BatchCore_AllWidths_AssertVectorWidthAndOracle(int count)
+    {
+        long[] l64 = new long[count];
+        long[] r64 = new long[count];
+        long[] v64 = new long[count];
+        var e64 = new ArithmeticError[count];
+
+        long[] sL64 = [0, 1, -1, long.MaxValue, long.MinValue, long.MaxValue - 7, long.MinValue + 7, 1000];
+        long[] sR64 = [0, 1, -1, 1, -1, 10, -10, -2000];
+        for (int i = 0; i < count; i++)
+        {
+            l64[i] = sL64[i % sL64.Length];
+            r64[i] = sR64[(i * 3) % sR64.Length];
+        }
+
+        uint[] l32 = new uint[count];
+        uint[] r32 = new uint[count];
+        uint[] v32 = new uint[count];
+        var e32 = new ArithmeticError[count];
+
+        uint[] sL32 = [0, 1, uint.MaxValue, uint.MaxValue - 5, 100, 10];
+        uint[] sR32 = [0, 1, 1, 10, 200, 5];
+        for (int i = 0; i < count; i++)
+        {
+            l32[i] = sL32[i % sL32.Length];
+            r32[i] = sR32[(i * 5) % sR32.Length];
+        }
+
+        foreach (int maxWidth in new[] { 512, 256, 128, 0 })
+        {
+            Assert.Equal(BatchArithmeticError.None, SafeInteger.TryAddBatchInt64Core(l64, r64, v64, e64, maxWidth, out int wAdd64));
+            Assert.Equal(ExpectedWidth(count, 8, maxWidth), wAdd64);
+            for (int i = 0; i < count; i++)
+            {
+                var ee = SafeInteger.TryAdd(l64[i], r64[i], out long ev);
+                Assert.Equal(ee, e64[i]);
+                Assert.Equal(ev, v64[i]);
+            }
+
+            Assert.Equal(BatchArithmeticError.None, SafeInteger.TrySubtractBatchInt64Core(l64, r64, v64, e64, maxWidth, out int wSub64));
+            Assert.Equal(ExpectedWidth(count, 8, maxWidth), wSub64);
+            for (int i = 0; i < count; i++)
+            {
+                var ee = SafeInteger.TrySubtract(l64[i], r64[i], out long ev);
+                Assert.Equal(ee, e64[i]);
+                Assert.Equal(ev, v64[i]);
+            }
+
+            Assert.Equal(BatchArithmeticError.None, SafeInteger.TryAddBatchUInt32Core(l32, r32, v32, e32, maxWidth, out int wAdd32));
+            Assert.Equal(ExpectedWidth(count, 4, maxWidth), wAdd32);
+            for (int i = 0; i < count; i++)
+            {
+                var ee = SafeInteger.TryAdd(l32[i], r32[i], out uint ev);
+                Assert.Equal(ee, e32[i]);
+                Assert.Equal(ev, v32[i]);
+            }
+
+            Assert.Equal(BatchArithmeticError.None, SafeInteger.TrySubtractBatchUInt32Core(l32, r32, v32, e32, maxWidth, out int wSub32));
+            Assert.Equal(ExpectedWidth(count, 4, maxWidth), wSub32);
+            for (int i = 0; i < count; i++)
+            {
+                var ee = SafeInteger.TrySubtract(l32[i], r32[i], out uint ev);
+                Assert.Equal(ee, e32[i]);
+                Assert.Equal(ev, v32[i]);
+            }
+        }
+    }
+
+    [Fact]
+    public void SaturatingBuffers_RejectOverlapWithLeftAndRight()
+    {
+        int[] a = [1, 2, 3, 4];
+        int[] b = [5, 6, 7, 8];
+        Assert.Equal(BatchArithmeticError.OverlappingBuffers, SafeInteger.TryAddSaturateBatch(a, b, a));
+        Assert.Equal(BatchArithmeticError.OverlappingBuffers, SafeInteger.TryAddSaturateBatch(a, b, b));
+        Assert.Equal(BatchArithmeticError.OverlappingBuffers, SafeInteger.TrySubtractSaturateBatch(a, b, a));
+        Assert.Equal(BatchArithmeticError.OverlappingBuffers, SafeInteger.TrySubtractSaturateBatch(a, b, b));
+        Assert.Equal(BatchArithmeticError.LengthMismatch, SafeInteger.TryAddSaturateBatch(a, b.AsSpan(0, 3), new int[4]));
+        Assert.Equal(BatchArithmeticError.DestinationTooSmall, SafeInteger.TryAddSaturateBatch(a, b, new int[3]));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(5)]
+    [InlineData(16)]
+    [InlineData(21)]
+    [InlineData(32)]
+    [InlineData(53)]
+    public void ExpandedBatch_8Bit_AllLengthsHitAvx2Sse2AndScalarTail(int count)
+    {
+        byte[] lb = new byte[count], rb = new byte[count], vb = new byte[count];
+        var eb = new ArithmeticError[count];
+        byte[] slb = [0, 1, 100, 200, 255, 250, 10];
+        byte[] srb = [0, 1, 200, 100, 1, 5, 250];
+        for (int i = 0; i < count; i++) { lb[i] = slb[i % slb.Length]; rb[i] = srb[(i * 2) % srb.Length]; }
+
+        Assert.Equal(BatchArithmeticError.None, SafeInteger.TryAddSaturateBatch(lb, rb, vb));
+        for (int i = 0; i < count; i++)
+            Assert.Equal((byte)Math.Min(255, lb[i] + rb[i]), vb[i]);
+
+        Assert.Equal(BatchArithmeticError.None, SafeInteger.TrySubtractSaturateBatch(lb, rb, vb));
+        for (int i = 0; i < count; i++)
+            Assert.Equal((byte)Math.Max(0, lb[i] - rb[i]), vb[i]);
+
+        Assert.Equal(BatchArithmeticError.None, SafeInteger.TryAddBatch(lb, rb, vb, eb));
+        for (int i = 0; i < count; i++)
+        {
+            var ee = SafeInteger.TryAdd(lb[i], rb[i], out byte ev);
+            Assert.Equal(ee, eb[i]);
+            Assert.Equal(ev, vb[i]);
+        }
+
+        Assert.Equal(BatchArithmeticError.None, SafeInteger.TrySubtractBatch(lb, rb, vb, eb));
+        for (int i = 0; i < count; i++)
+        {
+            var ee = SafeInteger.TrySubtract(lb[i], rb[i], out byte ev);
+            Assert.Equal(ee, eb[i]);
+            Assert.Equal(ev, vb[i]);
+        }
+
+        sbyte[] lsb = new sbyte[count], rsb = new sbyte[count], vsb = new sbyte[count];
+        var esb = new ArithmeticError[count];
+        sbyte[] slsb = [0, 1, -1, 127, -128, 100, -100, 50];
+        sbyte[] srsb = [0, 1, -1, 1, -1, 50, -50, -100];
+        for (int i = 0; i < count; i++) { lsb[i] = slsb[i % slsb.Length]; rsb[i] = srsb[(i * 3) % srsb.Length]; }
+
+        Assert.Equal(BatchArithmeticError.None, SafeInteger.TryAddSaturateBatch(lsb, rsb, vsb));
+        for (int i = 0; i < count; i++)
+            Assert.Equal((sbyte)Math.Clamp(lsb[i] + rsb[i], sbyte.MinValue, sbyte.MaxValue), vsb[i]);
+
+        Assert.Equal(BatchArithmeticError.None, SafeInteger.TrySubtractSaturateBatch(lsb, rsb, vsb));
+        for (int i = 0; i < count; i++)
+            Assert.Equal((sbyte)Math.Clamp(lsb[i] - rsb[i], sbyte.MinValue, sbyte.MaxValue), vsb[i]);
+
+        Assert.Equal(BatchArithmeticError.None, SafeInteger.TryAddBatch(lsb, rsb, vsb, esb));
+        for (int i = 0; i < count; i++)
+        {
+            var ee = SafeInteger.TryAdd(lsb[i], rsb[i], out sbyte ev);
+            Assert.Equal(ee, esb[i]);
+            Assert.Equal(ev, vsb[i]);
+        }
+
+        Assert.Equal(BatchArithmeticError.None, SafeInteger.TrySubtractBatch(lsb, rsb, vsb, esb));
+        for (int i = 0; i < count; i++)
+        {
+            var ee = SafeInteger.TrySubtract(lsb[i], rsb[i], out sbyte ev);
+            Assert.Equal(ee, esb[i]);
+            Assert.Equal(ev, vsb[i]);
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(5)]
+    [InlineData(8)]
+    [InlineData(13)]
+    [InlineData(16)]
+    [InlineData(27)]
+    public void ExpandedBatch_16Bit_AllLengthsHitAvx2Sse2AndScalarTail(int count)
+    {
+        short[] ls = new short[count], rs = new short[count], vs = new short[count];
+        var es = new ArithmeticError[count];
+        short[] sls = [0, 1, -1, short.MaxValue, short.MinValue, 20000, -20000];
+        short[] srs = [0, 1, -1, 1, -1, 20000, -20000];
+        for (int i = 0; i < count; i++) { ls[i] = sls[i % sls.Length]; rs[i] = srs[(i * 2) % srs.Length]; }
+
+        Assert.Equal(BatchArithmeticError.None, SafeInteger.TryAddSaturateBatch(ls, rs, vs));
+        for (int i = 0; i < count; i++)
+            Assert.Equal((short)Math.Clamp(ls[i] + rs[i], short.MinValue, short.MaxValue), vs[i]);
+
+        Assert.Equal(BatchArithmeticError.None, SafeInteger.TrySubtractSaturateBatch(ls, rs, vs));
+        for (int i = 0; i < count; i++)
+            Assert.Equal((short)Math.Clamp(ls[i] - rs[i], short.MinValue, short.MaxValue), vs[i]);
+
+        Assert.Equal(BatchArithmeticError.None, SafeInteger.TryAddBatch(ls, rs, vs, es));
+        for (int i = 0; i < count; i++)
+        {
+            var ee = SafeInteger.TryAdd(ls[i], rs[i], out short ev);
+            Assert.Equal(ee, es[i]);
+            Assert.Equal(ev, vs[i]);
+        }
+
+        Assert.Equal(BatchArithmeticError.None, SafeInteger.TrySubtractBatch(ls, rs, vs, es));
+        for (int i = 0; i < count; i++)
+        {
+            var ee = SafeInteger.TrySubtract(ls[i], rs[i], out short ev);
+            Assert.Equal(ee, es[i]);
+            Assert.Equal(ev, vs[i]);
+        }
+
+        ushort[] lu = new ushort[count], ru = new ushort[count], vu = new ushort[count];
+        var eu = new ArithmeticError[count];
+        ushort[] slu = [0, 1, 40000, 60000, ushort.MaxValue, 100];
+        ushort[] sru = [0, 1, 30000, 10000, 1, 200];
+        for (int i = 0; i < count; i++) { lu[i] = slu[i % slu.Length]; ru[i] = sru[(i * 3) % sru.Length]; }
+
+        Assert.Equal(BatchArithmeticError.None, SafeInteger.TryAddSaturateBatch(lu, ru, vu));
+        for (int i = 0; i < count; i++)
+            Assert.Equal((ushort)Math.Min(ushort.MaxValue, lu[i] + ru[i]), vu[i]);
+
+        Assert.Equal(BatchArithmeticError.None, SafeInteger.TrySubtractSaturateBatch(lu, ru, vu));
+        for (int i = 0; i < count; i++)
+            Assert.Equal((ushort)Math.Max(0, lu[i] - ru[i]), vu[i]);
+
+        Assert.Equal(BatchArithmeticError.None, SafeInteger.TryAddBatch(lu, ru, vu, eu));
+        for (int i = 0; i < count; i++)
+        {
+            var ee = SafeInteger.TryAdd(lu[i], ru[i], out ushort ev);
+            Assert.Equal(ee, eu[i]);
+            Assert.Equal(ev, vu[i]);
+        }
+
+        Assert.Equal(BatchArithmeticError.None, SafeInteger.TrySubtractBatch(lu, ru, vu, eu));
+        for (int i = 0; i < count; i++)
+        {
+            var ee = SafeInteger.TrySubtract(lu[i], ru[i], out ushort ev);
+            Assert.Equal(ee, eu[i]);
+            Assert.Equal(ev, vu[i]);
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(7)]
+    [InlineData(13)]
+    [InlineData(263)]
+    public void ExpandedBatch_32BitAnd64Bit_AllLengthsAndBoundaries(int count)
+    {
+        uint[] lu32 = new uint[count], ru32 = new uint[count], vu32 = new uint[count];
+        uint[] slu32 = [0, 1, uint.MaxValue, uint.MaxValue - 10, 100];
+        uint[] sru32 = [0, 1, 1, 20, 200];
+        for (int i = 0; i < count; i++) { lu32[i] = slu32[i % slu32.Length]; ru32[i] = sru32[(i * 2) % sru32.Length]; }
+
+        Assert.Equal(BatchArithmeticError.None, SafeInteger.TryAddSaturateBatch(lu32, ru32, vu32));
+        for (int i = 0; i < count; i++)
+            Assert.Equal((ulong)lu32[i] + ru32[i] > uint.MaxValue ? uint.MaxValue : lu32[i] + ru32[i], vu32[i]);
+
+        Assert.Equal(BatchArithmeticError.None, SafeInteger.TrySubtractSaturateBatch(lu32, ru32, vu32));
+        for (int i = 0; i < count; i++)
+            Assert.Equal(lu32[i] < ru32[i] ? 0u : lu32[i] - ru32[i], vu32[i]);
+
+        long[] l64 = new long[count], r64 = new long[count], v64 = new long[count];
+        long[] sl64 = [0, 1, -1, long.MaxValue, long.MinValue, long.MaxValue - 5, long.MinValue + 5];
+        long[] sr64 = [0, 1, -1, 1, -1, 10, -10];
+        for (int i = 0; i < count; i++) { l64[i] = sl64[i % sl64.Length]; r64[i] = sr64[(i * 3) % sr64.Length]; }
+
+        Assert.Equal(BatchArithmeticError.None, SafeInteger.TryAddSaturateBatch(l64, r64, v64));
+        for (int i = 0; i < count; i++)
+        {
+            BigInteger ex = (BigInteger)l64[i] + r64[i];
+            long exp = ex > long.MaxValue ? long.MaxValue : ex < long.MinValue ? long.MinValue : (long)ex;
+            Assert.Equal(exp, v64[i]);
+        }
+
+        Assert.Equal(BatchArithmeticError.None, SafeInteger.TrySubtractSaturateBatch(l64, r64, v64));
+        for (int i = 0; i < count; i++)
+        {
+            BigInteger ex = (BigInteger)l64[i] - r64[i];
+            long exp = ex > long.MaxValue ? long.MaxValue : ex < long.MinValue ? long.MinValue : (long)ex;
+            Assert.Equal(exp, v64[i]);
+        }
+
+        ulong[] lu64 = new ulong[count], ru64 = new ulong[count], vu64 = new ulong[count];
+        var eu64 = new ArithmeticError[count];
+        ulong[] slu64 = [0, 1, ulong.MaxValue, ulong.MaxValue - 5, 100];
+        ulong[] sru64 = [0, 1, 1, 10, 200];
+        for (int i = 0; i < count; i++) { lu64[i] = slu64[i % slu64.Length]; ru64[i] = sru64[(i * 2) % sru64.Length]; }
+
+        Assert.Equal(BatchArithmeticError.None, SafeInteger.TryAddSaturateBatch(lu64, ru64, vu64));
+        for (int i = 0; i < count; i++)
+            Assert.Equal((BigInteger)lu64[i] + ru64[i] > ulong.MaxValue ? ulong.MaxValue : lu64[i] + ru64[i], vu64[i]);
+
+        Assert.Equal(BatchArithmeticError.None, SafeInteger.TrySubtractSaturateBatch(lu64, ru64, vu64));
+        for (int i = 0; i < count; i++)
+            Assert.Equal(lu64[i] < ru64[i] ? 0UL : lu64[i] - ru64[i], vu64[i]);
+
+        Assert.Equal(BatchArithmeticError.None, SafeInteger.TryAddBatch(lu64, ru64, vu64, eu64));
+        for (int i = 0; i < count; i++)
+        {
+            var ee = SafeInteger.TryAdd(lu64[i], ru64[i], out ulong ev);
+            Assert.Equal(ee, eu64[i]);
+            Assert.Equal(ev, vu64[i]);
+        }
+
+        Assert.Equal(BatchArithmeticError.None, SafeInteger.TrySubtractBatch(lu64, ru64, vu64, eu64));
+        for (int i = 0; i < count; i++)
+        {
+            var ee = SafeInteger.TrySubtract(lu64[i], ru64[i], out ulong ev);
+            Assert.Equal(ee, eu64[i]);
+            Assert.Equal(ev, vu64[i]);
+        }
+    }
+}

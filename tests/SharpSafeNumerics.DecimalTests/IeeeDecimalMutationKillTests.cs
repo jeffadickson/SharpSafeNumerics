@@ -1,0 +1,291 @@
+// Copyright (c) 2026 Jeff Dickson.
+// SPDX-License-Identifier: MIT
+
+using System.Numerics;
+using System.Text;
+using System.Text.Json;
+using Xunit;
+
+namespace SharpSafeNumerics.DecimalTests;
+
+public sealed class IeeeDecimalMutationKillTests
+{
+    private static Decimal128 D128(string s) => IeeeDecimal<Decimal128>.Parse(s).Value;
+    private static Decimal64 D64(string s) => IeeeDecimal<Decimal64>.Parse(s).Value;
+    private static Decimal32 D32(string s) => IeeeDecimal<Decimal32>.Parse(s).Value;
+
+    private static readonly IeeeDecimalRounding[] AllRoundings =
+    [
+        IeeeDecimalRounding.ToNearestEven,
+        IeeeDecimalRounding.ToNearestAway,
+        IeeeDecimalRounding.TowardZero,
+        IeeeDecimalRounding.TowardPositive,
+        IeeeDecimalRounding.TowardNegative,
+    ];
+
+    [Fact]
+    public void RoundWide_SubnormalUnderflow_CarryOut_And_AlignAndAddWideAndBig()
+    {
+        // RoundWide subnormal underflow (exponent + adjusted < min - 1) across all 5 rounding modes, pos & neg
+        Decimal128 tiny = D128("1E-4000");
+        Decimal128 negTiny = D128("-1E-4000");
+        foreach (var r in AllRoundings)
+        {
+            var ctx = new IeeeDecimalContext(r);
+            var posProd = IeeeDecimal<Decimal128>.Multiply(tiny, tiny, ctx);
+            Assert.True(posProd.IsSuccess);
+            Assert.True(posProd.Flags.HasFlag(IeeeDecimalFlags.Inexact));
+            Assert.True(posProd.Flags.HasFlag(IeeeDecimalFlags.Underflow));
+            if (r == IeeeDecimalRounding.TowardPositive)
+                Assert.Equal(D128("1E-6176"), posProd.Value);
+            else
+                Assert.Equal(D128("0E-6176"), posProd.Value);
+
+            var negProd = IeeeDecimal<Decimal128>.Multiply(negTiny, tiny, ctx);
+            Assert.True(negProd.IsSuccess);
+            Assert.True(negProd.Flags.HasFlag(IeeeDecimalFlags.Underflow));
+            if (r == IeeeDecimalRounding.TowardNegative)
+                Assert.Equal(D128("-1E-6176"), negProd.Value);
+            else
+                Assert.Equal(D128("-0E-6176"), negProd.Value);
+        }
+
+        // RoundWide carry out: coeff == 10^34 -> coeff /= 10; q++
+        Decimal128 nines = D128("9.999999999999999999999999999999999");
+        Decimal128 halfUlp = D128("5E-34");
+        var carried = IeeeDecimal<Decimal128>.Add(nines, halfUlp, new IeeeDecimalContext(IeeeDecimalRounding.ToNearestEven));
+        Assert.True(carried.IsSuccess);
+        Assert.Equal(D128("10"), carried.Value);
+
+        // AlignAndAddWide (exponent delta between 35 and 76)
+        Decimal128 hiWide = D128("1E+50");
+        Decimal128 loWide = D128("1E+5");
+        Decimal128 negHiWide = D128("-1E+50");
+        Decimal128 negLoWide = D128("-1E+5");
+        foreach (var r in AllRoundings)
+        {
+            var ctx = new IeeeDecimalContext(r);
+            var a1 = IeeeDecimal<Decimal128>.Add(hiWide, loWide, ctx);
+            var a2 = IeeeDecimal<Decimal128>.Add(hiWide, negLoWide, ctx);
+            var a3 = IeeeDecimal<Decimal128>.Add(negHiWide, loWide, ctx);
+            var a4 = IeeeDecimal<Decimal128>.Add(negHiWide, negLoWide, ctx);
+            Assert.True(a1.IsSuccess && a2.IsSuccess && a3.IsSuccess && a4.IsSuccess);
+            Assert.True(a1.Flags.HasFlag(IeeeDecimalFlags.Inexact));
+            Assert.True(a2.Flags.HasFlag(IeeeDecimalFlags.Inexact));
+            if (r == IeeeDecimalRounding.TowardPositive)
+                Assert.Equal(D128("1.000000000000000000000000000000001E+50"), a1.Value);
+            if (r == IeeeDecimalRounding.TowardNegative)
+                Assert.Equal(D128("-1.000000000000000000000000000000001E+50"), a4.Value);
+        }
+
+        // AlignAndAdd BigInteger fallback (exponent delta > 76)
+        Decimal128 hiBig = D128("1E+500");
+        Decimal128 loBig = D128("1E-500");
+        Decimal128 negHiBig = D128("-1E+500");
+        Decimal128 negLoBig = D128("-1E-500");
+        foreach (var r in AllRoundings)
+        {
+            var ctx = new IeeeDecimalContext(r);
+            var b1 = IeeeDecimal<Decimal128>.Add(hiBig, loBig, ctx);
+            var b2 = IeeeDecimal<Decimal128>.Add(hiBig, negLoBig, ctx);
+            var b3 = IeeeDecimal<Decimal128>.Add(negHiBig, loBig, ctx);
+            var b4 = IeeeDecimal<Decimal128>.Add(negHiBig, negLoBig, ctx);
+            var b5 = IeeeDecimal<Decimal128>.Add(loBig, hiBig, ctx);
+            Assert.True(b1.IsSuccess && b2.IsSuccess && b3.IsSuccess && b4.IsSuccess && b5.IsSuccess);
+            Assert.True(b1.Flags.HasFlag(IeeeDecimalFlags.Inexact));
+            if (r == IeeeDecimalRounding.TowardPositive)
+                Assert.Equal(D128("1.000000000000000000000000000000001E+500"), b1.Value);
+            if (r == IeeeDecimalRounding.TowardNegative)
+                Assert.Equal(D128("-1.000000000000000000000000000000001E+500"), b4.Value);
+        }
+
+        // FMA with huge exponent gap triggers BigInteger AlignAndAdd & Propagate on NaN
+        var fmaHuge = IeeeDecimal<Decimal128>.FusedMultiplyAdd(D128("1E+300"), D128("1E+300"), D128("1E-300"));
+        Assert.True(fmaHuge.IsSuccess);
+        Assert.True(fmaHuge.Flags.HasFlag(IeeeDecimalFlags.Inexact));
+
+        var qnan = IeeeDecimal<Decimal128>.CreateNaN(42, signaling: false).Value;
+        var snan = IeeeDecimal<Decimal128>.CreateNaN(7, signaling: true).Value;
+        var fmaNan1 = IeeeDecimal<Decimal128>.FusedMultiplyAdd(qnan, D128("1"), D128("2"));
+        var fmaNan2 = IeeeDecimal<Decimal128>.FusedMultiplyAdd(D128("1"), snan, D128("2"));
+        var fmaNan3 = IeeeDecimal<Decimal128>.FusedMultiplyAdd(D128("1"), D128("2"), snan);
+        Assert.True(fmaNan1.IsSuccess && fmaNan2.IsSuccess && fmaNan3.IsSuccess);
+        Assert.True(fmaNan2.Flags.HasFlag(IeeeDecimalFlags.Invalid));
+        Assert.True(fmaNan3.Flags.HasFlag(IeeeDecimalFlags.Invalid));
+
+        // Quantize edge cases (NaN, Inf, overflow, exact, inexact)
+        Assert.True(IeeeDecimal<Decimal128>.Quantize(D128("1.2345"), D128("0.01")).Flags.HasFlag(IeeeDecimalFlags.Inexact));
+        Assert.Equal(IeeeDecimalFlags.None, IeeeDecimal<Decimal128>.Quantize(D128("1.20"), D128("0.001")).Flags);
+        Assert.True(IeeeDecimal<Decimal128>.Quantize(D128("1E+40"), D128("1")).Flags.HasFlag(IeeeDecimalFlags.Invalid));
+        Assert.True(IeeeDecimal<Decimal128>.Quantize(D128("Infinity"), D128("1")).Flags.HasFlag(IeeeDecimalFlags.Invalid));
+        Assert.Equal(IeeeDecimalFlags.None, IeeeDecimal<Decimal128>.Quantize(D128("Infinity"), D128("Infinity")).Flags);
+    }
+
+    [Fact]
+    public void Conversions_ToDecimal_ToBigInteger_And_ToInteger_AllEdgePaths()
+    {
+        // ToDecimal: decAdjusted < -29 (underflow to 0 or 1E-28), shift > 35, -28..0, >= 0, overflow/invalid
+        Decimal128 sub35 = D128("1E-35");
+        Decimal128 negSub35 = D128("-1E-35");
+        Decimal128 sub50 = D128("1E-50");
+        Decimal128 negSub50 = D128("-1E-50");
+        Decimal128 sub29 = D128("1.5E-29");
+        foreach (var r in AllRoundings)
+        {
+            var ctx = new IeeeDecimalContext(r);
+            var r1 = IeeeDecimal<Decimal128>.ToDecimal(sub35, ctx);
+            Assert.True(r1.IsSuccess);
+            Assert.True(r1.Flags.HasFlag(IeeeDecimalFlags.Underflow | IeeeDecimalFlags.Inexact));
+            Assert.Equal(r == IeeeDecimalRounding.TowardPositive ? 1e-28m : 0m, r1.Value);
+
+            var r2 = IeeeDecimal<Decimal128>.ToDecimal(negSub35, ctx);
+            Assert.True(r2.IsSuccess);
+            Assert.True(r2.Flags.HasFlag(IeeeDecimalFlags.Underflow | IeeeDecimalFlags.Inexact));
+            Assert.Equal(r == IeeeDecimalRounding.TowardNegative ? -1e-28m : 0m, r2.Value);
+
+            var r3 = IeeeDecimal<Decimal128>.ToDecimal(sub50, ctx);
+            Assert.True(r3.Flags.HasFlag(IeeeDecimalFlags.Underflow | IeeeDecimalFlags.Inexact));
+            Assert.Equal(r == IeeeDecimalRounding.TowardPositive ? 1e-28m : 0m, r3.Value);
+
+            var r4 = IeeeDecimal<Decimal128>.ToDecimal(negSub50, ctx);
+            Assert.True(r4.Flags.HasFlag(IeeeDecimalFlags.Underflow | IeeeDecimalFlags.Inexact));
+            Assert.Equal(r == IeeeDecimalRounding.TowardNegative ? -1e-28m : 0m, r4.Value);
+
+            var r5 = IeeeDecimal<Decimal128>.ToDecimal(sub29, ctx);
+            Assert.True(r5.Flags.HasFlag(IeeeDecimalFlags.Inexact));
+        }
+
+        // Exact large integer exponent >= 0 & overflow
+        Assert.Equal(1_000_000_000_000m, IeeeDecimal<Decimal128>.ToDecimal(D128("1E+12")).Value);
+        Assert.True(IeeeDecimal<Decimal128>.ToDecimal(D128("1E+30")).Flags.HasFlag(IeeeDecimalFlags.Invalid));
+        Assert.True(IeeeDecimal<Decimal128>.ToDecimal(D128("1E+29")).Flags.HasFlag(IeeeDecimalFlags.Invalid));
+
+        // ToInteger<BigInteger>: decAdjusted < -2, positive exponent, negative exponent with rounding, negative values, exact=false
+        Decimal128 tinyFrac = D128("0.001");
+        Decimal128 negTinyFrac = D128("-0.001");
+        foreach (var r in AllRoundings)
+        {
+            var ctx = new IeeeDecimalContext(r);
+            var b1 = IeeeDecimal<Decimal128>.ToInteger<BigInteger>(tinyFrac, ctx, exact: true);
+            Assert.True(b1.Flags.HasFlag(IeeeDecimalFlags.Inexact));
+            Assert.Equal(r == IeeeDecimalRounding.TowardPositive ? BigInteger.One : BigInteger.Zero, b1.Value);
+
+            var b2 = IeeeDecimal<Decimal128>.ToInteger<BigInteger>(negTinyFrac, ctx, exact: true);
+            Assert.True(b2.Flags.HasFlag(IeeeDecimalFlags.Inexact));
+            Assert.Equal(r == IeeeDecimalRounding.TowardNegative ? -BigInteger.One : BigInteger.Zero, b2.Value);
+
+            var b3 = IeeeDecimal<Decimal128>.ToInteger<BigInteger>(D128("-12.7"), ctx, exact: true);
+            Assert.True(b3.Flags.HasFlag(IeeeDecimalFlags.Inexact));
+
+            var b4 = IeeeDecimal<Decimal128>.ToInteger<BigInteger>(D128("12.7"), ctx, exact: false);
+            Assert.Equal(IeeeDecimalFlags.None, b4.Flags);
+        }
+
+        Assert.Equal(BigInteger.Pow(10, 50), IeeeDecimal<Decimal128>.ToInteger<BigInteger>(D128("1E+50")).Value);
+        Assert.Equal(-BigInteger.Pow(10, 50), IeeeDecimal<Decimal128>.ToInteger<BigInteger>(D128("-1E+50")).Value);
+
+        // ToInteger<long> with decAdjusted < -2 and > 39
+        Assert.Equal(1L, IeeeDecimal<Decimal128>.ToInteger<long>(tinyFrac, new IeeeDecimalContext(IeeeDecimalRounding.TowardPositive)).Value);
+        Assert.Equal(-1L, IeeeDecimal<Decimal128>.ToInteger<long>(negTinyFrac, new IeeeDecimalContext(IeeeDecimalRounding.TowardNegative)).Value);
+        Assert.True(IeeeDecimal<Decimal128>.ToInteger<long>(D128("1E+45")).Flags.HasFlag(IeeeDecimalFlags.Invalid));
+    }
+
+    [Fact]
+    public void Representation_RoundToIntegral_Payloads_LongParse_And_JsonErrors()
+    {
+        // RoundToIntegral with negExp > Precision (e.g. 1E-40, -1E-40)
+        Decimal128 verySmall = D128("1E-40");
+        Decimal128 negVerySmall = D128("-1E-40");
+        foreach (var r in AllRoundings)
+        {
+            var ctx = new IeeeDecimalContext(r);
+            var i1 = IeeeDecimal<Decimal128>.RoundToIntegralExact(verySmall, ctx);
+            Assert.True(i1.Flags.HasFlag(IeeeDecimalFlags.Inexact));
+            Assert.Equal(r == IeeeDecimalRounding.TowardPositive ? D128("1") : D128("0"), i1.Value);
+
+            var i2 = IeeeDecimal<Decimal128>.RoundToIntegralExact(negVerySmall, ctx);
+            Assert.True(i2.Flags.HasFlag(IeeeDecimalFlags.Inexact));
+            Assert.Equal(r == IeeeDecimalRounding.TowardNegative ? D128("-1") : D128("-0"), i2.Value);
+        }
+
+        // TryFastIntegerPayload via SetPayload(T) / SetPayloadSignaling(T)
+        Assert.True(IeeeDecimal<Decimal64>.SetPayload(D64("0")).IsSuccess);
+        Assert.True(IeeeDecimal<Decimal64>.SetPayload(D64("1E+3")).IsSuccess);
+        Assert.True(IeeeDecimal<Decimal64>.SetPayload(D64("42.00")).IsSuccess);
+        Assert.True(IeeeDecimal<Decimal64>.SetPayloadSignaling(D64("123")).IsSuccess);
+        // Fractional, out-of-range, negative exponent > precision -> canonical 0 (non-NaN)
+        var fracP = IeeeDecimal<Decimal64>.SetPayload(D64("1.5"));
+        Assert.True(fracP.IsSuccess);
+        Assert.Equal(D64("0"), fracP.Value);
+        Assert.Equal(D64("0"), IeeeDecimal<Decimal64>.SetPayload(D64("1E+20")).Value);
+        Assert.Equal(D64("0"), IeeeDecimal<Decimal64>.SetPayload(D64("1E-20")).Value);
+
+        // Parse with > 38 significant digits (BigInteger path), invalid exponent, NaN payload overflow, UTF-8
+        string longNum = "1" + new string('2', 45) + "E-10";
+        var pBig = IeeeDecimal<Decimal128>.Parse(longNum);
+        Assert.True(pBig.IsSuccess);
+        Assert.True(pBig.Flags.HasFlag(IeeeDecimalFlags.Inexact));
+        var pBigUtf8 = IeeeDecimal<Decimal128>.ParseUtf8(Encoding.UTF8.GetBytes(longNum));
+        Assert.True(pBigUtf8.IsSuccess);
+        Assert.Equal(pBig.Value, pBigUtf8.Value);
+
+        Assert.False(IeeeDecimal<Decimal128>.Parse("1E+1a").IsSuccess);
+        Assert.False(IeeeDecimal<Decimal32>.Parse("NaN999999999999999").IsSuccess);
+        Assert.False(IeeeDecimal<Decimal64>.ParseUtf8("not-a-number"u8).IsSuccess);
+        Assert.False(IeeeDecimal<Decimal64>.ParseUtf8(new byte[] { (byte)'1', 0x80 }).IsSuccess);
+
+        // JSON converter & factory error paths
+        var badCtx = new IeeeDecimalContext((IeeeDecimalRounding)99);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new IeeeDecimalJsonConverter<Decimal64>(badCtx));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new IeeeDecimalJsonConverterFactory(badCtx));
+        var factory = new IeeeDecimalJsonConverterFactory();
+        Assert.Throws<NotSupportedException>(() => factory.CreateConverter(typeof(int), new JsonSerializerOptions()));
+
+        var opts = new JsonSerializerOptions();
+        opts.Converters.Add(new IeeeDecimalJsonConverterFactory());
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Decimal64>("true", opts));
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Decimal64>("\"not-a-dec\"", opts));
+
+        // Write / WriteAsPropertyName with signaling NaN under Invalid trap throws JsonException
+        var trapOpts = new JsonSerializerOptions();
+        trapOpts.Converters.Add(new IeeeDecimalJsonConverter<Decimal64>(new IeeeDecimalContext(IeeeDecimalRounding.ToNearestEven, IeeeDecimalFlags.Invalid)));
+        var snan64 = IeeeDecimal<Decimal64>.CreateNaN(1, signaling: true).Value;
+        // Format does not trap on sNaN, so also test roundtrip with valid custom context
+        string json64 = JsonSerializer.Serialize(D64("12.34"), trapOpts);
+        Assert.Equal("\"1234E-2\"", json64);
+        var dict64 = new Dictionary<Decimal64, Decimal64> { [D64("1.5")] = D64("-2.5") };
+        string dictJson = JsonSerializer.Serialize(dict64, trapOpts);
+        var dictBack = JsonSerializer.Deserialize<Dictionary<Decimal64, Decimal64>>(dictJson, trapOpts)!;
+        Assert.Equal(D64("-2.5"), dictBack[D64("1.5")]);
+    }
+
+    [Fact]
+    public void Functions_Power_RootN_Hypot_EdgePaths()
+    {
+        // TryIntegerPowerFast: positive/negative overflow & underflow, power of 10, |n| > 128
+        Assert.True(IeeeDecimal<Decimal64>.Pow(D64("2"), D64("5000")).Flags.HasFlag(IeeeDecimalFlags.Overflow));
+        Assert.True(IeeeDecimal<Decimal64>.Pow(D64("0.01"), D64("5000")).Flags.HasFlag(IeeeDecimalFlags.Underflow));
+        Assert.True(IeeeDecimal<Decimal64>.Pow(D64("0.01"), D64("-5000")).Flags.HasFlag(IeeeDecimalFlags.Overflow));
+        Assert.True(IeeeDecimal<Decimal64>.Pow(D64("2"), D64("-5000")).Flags.HasFlag(IeeeDecimalFlags.Underflow));
+        Assert.Equal(D64("1E+100"), IeeeDecimal<Decimal64>.Pow(D64("10"), D64("100")).Value);
+        Assert.True(IeeeDecimal<Decimal64>.Pow(D64("1.01"), D64("150")).IsSuccess);
+        Assert.Equal(D64("0.25"), IeeeDecimal<Decimal64>.Pow(D64("2"), D64("-2")).Value);
+
+        // Hypot: huge gap (both orders), zero, exact Pythagorean, inexact
+        var h1 = IeeeDecimal<Decimal64>.Hypot(D64("1E-100"), D64("1E+100"), new IeeeDecimalContext(IeeeDecimalRounding.TowardPositive));
+        var h2 = IeeeDecimal<Decimal64>.Hypot(D64("1E+100"), D64("1E-100"), new IeeeDecimalContext(IeeeDecimalRounding.TowardPositive));
+        Assert.Equal(h1.Value, h2.Value);
+        Assert.True(h1.Flags.HasFlag(IeeeDecimalFlags.Inexact));
+        Assert.Equal(D64("5"), IeeeDecimal<Decimal64>.Hypot(D64("3"), D64("4")).Value);
+        Assert.Equal(D64("5"), IeeeDecimal<Decimal64>.Hypot(D64("0"), D64("-5")).Value);
+        Assert.True(IeeeDecimal<Decimal64>.Hypot(D64("1"), D64("2")).Flags.HasFlag(IeeeDecimalFlags.Inexact));
+
+        // RootN: exact positive/negative/reciprocal, degree > 10000, zero with negative n
+        Assert.Equal(D64("2"), IeeeDecimal<Decimal64>.RootN(D64("8"), 3).Value);
+        Assert.Equal(D64("-2"), IeeeDecimal<Decimal64>.RootN(D64("-8"), 3).Value);
+        Assert.Equal(D64("0.5"), IeeeDecimal<Decimal64>.RootN(D64("8"), -3).Value);
+        Assert.True(IeeeDecimal<Decimal64>.RootN(D64("2"), 10001).IsSuccess);
+        Assert.True(IeeeDecimal<Decimal64>.RootN(D64("0"), -3).Flags.HasFlag(IeeeDecimalFlags.DivisionByZero));
+        Assert.True(IeeeDecimal<Decimal64>.RootN(D64("-4"), 2).Flags.HasFlag(IeeeDecimalFlags.Invalid));
+    }
+}

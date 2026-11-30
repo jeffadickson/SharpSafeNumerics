@@ -1,0 +1,241 @@
+// Copyright (c) 2026 Jeff Dickson.
+// SPDX-License-Identifier: MIT
+
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using Xunit;
+
+namespace SharpSafeNumerics.UnitTests;
+
+public sealed class Fixed64AndBoundedMutationKillTests
+{
+    private readonly struct Range0To100 : IStaticIntegerRange<int>
+    {
+        public static int Minimum => 0;
+        public static int Maximum => 100;
+    }
+
+    private static Fixed64 F(long whole) => Fixed64.FromRaw(whole << 32);
+
+    [Fact]
+    public void Bounded_InvalidFormatting_HashCode_TryGetValue_And_OrderOperators()
+    {
+        Bounded<int, Range0To100> inv = default;
+        Assert.Equal(ArithmeticError.None, Bounded<int, Range0To100>.TryCreate(42, out var a));
+        Assert.Equal(ArithmeticError.None, Bounded<int, Range0To100>.TryCreate(42, out var b));
+        Assert.Equal(ArithmeticError.None, Bounded<int, Range0To100>.TryCreate(50, out var c));
+
+        Assert.False(inv.TryGetValue(out int iv));
+        Assert.Equal(0, iv);
+        Assert.True(a.TryGetValue(out int av));
+        Assert.Equal(42, av);
+
+        Assert.Equal(0, inv.GetHashCode());
+        Assert.Equal(42.GetHashCode(), a.GetHashCode());
+
+        // < and > on equal values must be false
+        Assert.False(a < b);
+        Assert.False(a > b);
+        Assert.True(a < c);
+        Assert.True(c > a);
+
+        // ToString(format, provider) via IFormattable on valid & invalid
+        Assert.Equal("<invalid>", ((IFormattable)inv).ToString("D", CultureInfo.InvariantCulture));
+        Assert.Equal("<invalid>", ((IFormattable)inv).ToString("D", null));
+        Assert.Equal("0042", ((IFormattable)a).ToString("D4", CultureInfo.InvariantCulture));
+        Assert.Equal("42", ((IFormattable)a).ToString(null, null));
+
+        // ISpanFormattable & IUtf8SpanFormattable on invalid (both sufficient and too-small buffers)
+        Span<char> cbuf = stackalloc char[16];
+        Span<char> ctiny = stackalloc char[3];
+        Assert.True(((ISpanFormattable)inv).TryFormat(cbuf, out int cw, default, null));
+        Assert.Equal("<invalid>", cbuf[..cw].ToString());
+        Assert.False(((ISpanFormattable)inv).TryFormat(ctiny, out int cw0, default, null));
+        Assert.Equal(0, cw0);
+
+        Span<byte> bbuf = stackalloc byte[16];
+        Span<byte> btiny = stackalloc byte[3];
+        Assert.True(((IUtf8SpanFormattable)inv).TryFormat(bbuf, out int bw, default, null));
+        Assert.Equal("<invalid>", Encoding.UTF8.GetString(bbuf[..bw]));
+        Assert.False(((IUtf8SpanFormattable)inv).TryFormat(btiny, out int bw0, default, null));
+        Assert.Equal(0, bw0);
+    }
+
+    [Fact]
+    public void Fixed64_Parsing_Formatting_Utf8_Json_And_MinMaxClamp()
+    {
+        // Explicit IParsable / ISpanParsable / IUtf8SpanParsable
+        Assert.Equal(F(3), ParseViaInterface<Fixed64>("3"));
+        Assert.Throws<FormatException>(() => ParseViaInterface<Fixed64>("not-a-number"));
+        Assert.Throws<FormatException>(() => ParseSpanViaInterface<Fixed64>("bad"));
+        Assert.False(TryParseNullViaInterface<Fixed64>());
+        Assert.Throws<ArgumentNullException>(() => ParseStringViaInterface<Fixed64>(null!));
+        Assert.Throws<FormatException>(() => ParseUtf8ViaInterface<Fixed64>("bad"u8));
+
+        // UTF-8 format & parse edge cases
+        Span<byte> u8 = stackalloc byte[64];
+        Span<byte> tiny8 = stackalloc byte[1];
+        var half = Fixed64.FromRaw(1L << 31);
+        Assert.True(half.TryFormat(u8, out int bw));
+        Assert.Equal("0.5", Encoding.UTF8.GetString(u8[..bw]));
+        Assert.False(half.TryFormat(tiny8, out _));
+        Assert.False(Fixed64.TryParse(ReadOnlySpan<byte>.Empty, out _));
+        Assert.False(Fixed64.TryParse(new byte[129], out _));
+        Assert.False(Fixed64.TryParse(new byte[] { (byte)'1', 0x80 }, out _));
+
+        // JSON converter error paths
+        var opts = new JsonSerializerOptions();
+        opts.Converters.Add(new Fixed64JsonConverter());
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Fixed64>("true", opts));
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Fixed64>("\"0.3\"", opts));
+
+        // Min / Max / Clamp
+        var neg = F(-2);
+        var zero = F(0);
+        var pos = F(5);
+        Assert.Equal(neg, SafeFixed.Min(neg, pos));
+        Assert.Equal(neg, SafeFixed.Min(pos, neg));
+        Assert.Equal(pos, SafeFixed.Max(neg, pos));
+        Assert.Equal(pos, SafeFixed.Max(pos, neg));
+        Assert.Equal(zero, SafeFixed.Clamp(zero, neg, pos).Value);
+        Assert.Equal(neg, SafeFixed.Clamp(F(-9), neg, pos).Value);
+        Assert.Equal(pos, SafeFixed.Clamp(F(9), neg, pos).Value);
+        Assert.Equal(ArithmeticError.OutOfRange, SafeFixed.Clamp(zero, pos, neg).Error);
+    }
+
+    private static T ParseSpanViaInterface<T>(ReadOnlySpan<char> s) where T : ISpanParsable<T> => T.Parse(s, null);
+    private static T ParseStringViaInterface<T>(string s) where T : IParsable<T> => T.Parse(s, null);
+    private static bool TryParseNullViaInterface<T>() where T : IParsable<T> => T.TryParse(null, null, out _);
+    private static T ParseUtf8ViaInterface<T>(ReadOnlySpan<byte> utf8) where T : IUtf8SpanParsable<T> => T.Parse(utf8, null);
+
+    private static T ParseViaInterface<T>(string text)
+        where T : IParsable<T>, ISpanParsable<T>, IUtf8SpanParsable<T>
+    {
+        T a = T.Parse(text, null);
+        T b = T.Parse(text.AsSpan(), null);
+        T c = T.Parse(Encoding.UTF8.GetBytes(text), null);
+        Assert.Equal(a, b);
+        Assert.Equal(a, c);
+        Assert.True(T.TryParse(text, null, out var d));
+        Assert.True(T.TryParse(text.AsSpan(), null, out var e));
+        Assert.True(T.TryParse(Encoding.UTF8.GetBytes(text), null, out var f));
+        Assert.Equal(a, d);
+        Assert.Equal(a, e);
+        Assert.Equal(a, f);
+        return a;
+    }
+
+    [Fact]
+    public void Fixed64_ToInt64_Parse_FromDecimal_ToDecimal_AllRoundingModes()
+    {
+        // Invalid rounding enum
+        Assert.Equal(ArithmeticError.OutOfRange, SafeFixed.ToInt64(F(1), (FixedRounding)99).Error);
+        Assert.Equal(ArithmeticError.OutOfRange, SafeFixed.Parse("1.5", (FixedRounding)99).Error);
+        Assert.Equal(ArithmeticError.OutOfRange, SafeFixed.FromDecimal(1.5m, (FixedRounding)99).Error);
+        Assert.Equal(ArithmeticError.OutOfRange, SafeFixed.ToDecimal(F(1), (FixedRounding)99).Error);
+
+        // ToInt64 all rounding modes on +1.5, -1.5, +2.5, -2.5, +1.25, -1.25
+        var p15 = Fixed64.FromRaw((1L << 32) + (1L << 31));
+        var n15 = Fixed64.FromRaw(-((1L << 32) + (1L << 31)));
+        var p25 = Fixed64.FromRaw((2L << 32) + (1L << 31));
+        var p125 = Fixed64.FromRaw((1L << 32) + (1L << 30));
+        var n125 = Fixed64.FromRaw(-((1L << 32) + (1L << 30)));
+
+        Assert.Equal(2L, SafeFixed.ToInt64(p15, FixedRounding.ToEven).Value);
+        Assert.Equal(-2L, SafeFixed.ToInt64(n15, FixedRounding.ToEven).Value);
+        Assert.Equal(2L, SafeFixed.ToInt64(p25, FixedRounding.ToEven).Value);
+        Assert.Equal(2L, SafeFixed.ToInt64(p125, FixedRounding.AwayFromZero).Value);
+        Assert.Equal(-2L, SafeFixed.ToInt64(n125, FixedRounding.AwayFromZero).Value);
+        Assert.Equal(1L, SafeFixed.ToInt64(p125, FixedRounding.Floor).Value);
+        Assert.Equal(-2L, SafeFixed.ToInt64(n125, FixedRounding.Floor).Value);
+        Assert.Equal(2L, SafeFixed.ToInt64(p125, FixedRounding.Ceiling).Value);
+        Assert.Equal(-1L, SafeFixed.ToInt64(n125, FixedRounding.Ceiling).Value);
+        Assert.Equal(1L, SafeFixed.ToInt64(p15, FixedRounding.ToZero).Value);
+        Assert.Equal(-1L, SafeFixed.ToInt64(n15, FixedRounding.ToZero).Value);
+
+        // Parse with '+', leading/trailing zeros, overflow/underflow, long fraction with sticky digits, all rounding modes
+        Assert.Equal(F(42), SafeFixed.Parse("+0042.000", FixedRounding.Exact).Value);
+        Assert.Equal(ArithmeticError.Overflow, SafeFixed.Parse("2147483649", FixedRounding.Exact).Error);
+        Assert.Equal(ArithmeticError.Underflow, SafeFixed.Parse("-2147483649", FixedRounding.Exact).Error);
+        const string longFrac = "0.333333333333333333333333333333333333";
+        var pfZero = SafeFixed.Parse(longFrac, FixedRounding.ToZero);
+        var pfAway = SafeFixed.Parse(longFrac, FixedRounding.AwayFromZero);
+        var pfEven = SafeFixed.Parse(longFrac, FixedRounding.ToEven);
+        var pfCeil = SafeFixed.Parse(longFrac, FixedRounding.Ceiling);
+        var pfFloor = SafeFixed.Parse("-" + longFrac, FixedRounding.Floor);
+        Assert.True(pfZero.IsSuccess && pfAway.IsSuccess && pfEven.IsSuccess && pfCeil.IsSuccess && pfFloor.IsSuccess);
+        Assert.Equal(pfZero.Value.RawValue + 1, pfAway.Value.RawValue);
+        Assert.Equal(pfAway.Value.RawValue, pfCeil.Value.RawValue);
+        Assert.Equal(-(pfZero.Value.RawValue + 1), pfFloor.Value.RawValue);
+
+        // FromDecimal: overflow/underflow, exact, inexact across all rounding modes
+        Assert.Equal(ArithmeticError.Overflow, SafeFixed.FromDecimal(3_000_000_000m, FixedRounding.ToEven).Error);
+        Assert.Equal(ArithmeticError.Underflow, SafeFixed.FromDecimal(-3_000_000_000m, FixedRounding.ToEven).Error);
+        Assert.Equal(ArithmeticError.Inexact, SafeFixed.FromDecimal(0.1m, FixedRounding.Exact).Error);
+        var fdZero = SafeFixed.FromDecimal(0.1m, FixedRounding.ToZero);
+        var fdAway = SafeFixed.FromDecimal(0.1m, FixedRounding.AwayFromZero);
+        var fdFloor = SafeFixed.FromDecimal(-0.1m, FixedRounding.Floor);
+        var fdCeil = SafeFixed.FromDecimal(0.1m, FixedRounding.Ceiling);
+        var fdEven = SafeFixed.FromDecimal(0.1m, FixedRounding.ToEven);
+        Assert.True(fdZero.IsSuccess && fdAway.IsSuccess && fdFloor.IsSuccess && fdCeil.IsSuccess && fdEven.IsSuccess);
+        Assert.Equal(fdZero.Value.RawValue + 1, fdAway.Value.RawValue);
+        Assert.Equal(fdAway.Value.RawValue, fdCeil.Value.RawValue);
+        Assert.Equal(-(fdZero.Value.RawValue + 1), fdFloor.Value.RawValue);
+        var fdMin = SafeFixed.FromDecimal(int.MinValue, FixedRounding.Exact);
+        Assert.True(fdMin.IsSuccess);
+        Assert.Equal(Fixed64.FromRaw(long.MinValue), fdMin.Value);
+
+        // ToDecimal: integer-only pos/neg, exact fraction, and inexact large intPart (hits CountUInt32Digits & scale loop)
+        Assert.Equal(123m, SafeFixed.ToDecimal(F(123), FixedRounding.Exact).Value);
+        Assert.Equal(-123m, SafeFixed.ToDecimal(F(-123), FixedRounding.Exact).Value);
+        Assert.Equal(0.25m, SafeFixed.ToDecimal(Fixed64.FromRaw(1L << 30), FixedRounding.Exact).Value);
+
+        var maxF = Fixed64.FromRaw(long.MaxValue);
+        var minPlus1 = Fixed64.FromRaw(long.MinValue + 1);
+        Assert.Equal(ArithmeticError.Inexact, SafeFixed.ToDecimal(maxF, FixedRounding.Exact).Error);
+        var tdZero = SafeFixed.ToDecimal(maxF, FixedRounding.ToZero);
+        var tdAway = SafeFixed.ToDecimal(maxF, FixedRounding.AwayFromZero);
+        var tdEven = SafeFixed.ToDecimal(maxF, FixedRounding.ToEven);
+        var tdCeil = SafeFixed.ToDecimal(maxF, FixedRounding.Ceiling);
+        var tdFloorNeg = SafeFixed.ToDecimal(minPlus1, FixedRounding.Floor);
+        Assert.True(tdZero.IsSuccess && tdAway.IsSuccess && tdEven.IsSuccess && tdCeil.IsSuccess && tdFloorNeg.IsSuccess);
+        Assert.True(tdAway.Value > tdZero.Value);
+        Assert.Equal(tdAway.Value, tdCeil.Value);
+        Assert.True(tdFloorNeg.Value < SafeFixed.ToDecimal(minPlus1, FixedRounding.ToZero).Value);
+
+        var eps = Fixed64.FromRaw(1);
+        Assert.Equal(ArithmeticError.Inexact, SafeFixed.ToDecimal(eps, FixedRounding.Exact).Error);
+        Assert.True(SafeFixed.ToDecimal(eps, FixedRounding.ToEven).IsSuccess);
+        Assert.Equal(0.0000000002328306436538696290m, SafeFixed.ToDecimal(eps, FixedRounding.AwayFromZero).Value);
+        Assert.Equal(0.0000000002328306436538696289m, SafeFixed.ToDecimal(eps, FixedRounding.ToZero).Value);
+
+        // Sqrt across rounding modes
+        var two = F(2);
+        var sZero = SafeFixed.Sqrt(two, FixedRounding.ToZero);
+        var sAway = SafeFixed.Sqrt(two, FixedRounding.AwayFromZero);
+        var sEven = SafeFixed.Sqrt(two, FixedRounding.ToEven);
+        Assert.True(sZero.IsSuccess && sAway.IsSuccess && sEven.IsSuccess);
+        Assert.Equal(sZero.Value.RawValue + 1, sAway.Value.RawValue);
+    }
+
+    [Fact]
+    public void Fixed64_TryMultiplyBatch_AllBufferContractErrors()
+    {
+        Fixed64[] a = [F(1), F(2), Fixed64.FromRaw(long.MaxValue)];
+        Fixed64[] b = [F(3), F(-4), F(2)];
+        var v = new Fixed64[3];
+        var e = new ArithmeticError[3];
+
+        Assert.Equal(BatchArithmeticError.LengthMismatch, SafeFixed.TryMultiplyBatch(a, b.AsSpan(0, 2), v, e));
+        Assert.Equal(BatchArithmeticError.DestinationTooSmall, SafeFixed.TryMultiplyBatch(a, b, v.AsSpan(0, 2), e));
+        Assert.Equal(BatchArithmeticError.DestinationTooSmall, SafeFixed.TryMultiplyBatch(a, b, v, e.AsSpan(0, 2)));
+        Assert.Equal(BatchArithmeticError.OverlappingBuffers, SafeFixed.TryMultiplyBatch(a, b, a, e));
+        Assert.Equal(BatchArithmeticError.OverlappingBuffers, SafeFixed.TryMultiplyBatch(a, b, b, e));
+        Assert.Equal(BatchArithmeticError.None, SafeFixed.TryMultiplyBatch(a, b, v, e));
+        Assert.Equal(F(3), v[0]);
+        Assert.Equal(ArithmeticError.None, e[0]);
+        Assert.Equal(F(-8), v[1]);
+        Assert.Equal(ArithmeticError.Overflow, e[2]);
+    }
+}

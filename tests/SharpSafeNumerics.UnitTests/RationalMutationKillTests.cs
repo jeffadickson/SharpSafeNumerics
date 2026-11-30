@@ -1,0 +1,511 @@
+// Copyright (c) 2026 Jeff Dickson.
+// SPDX-License-Identifier: MIT
+
+using System.Buffers;
+using System.Text;
+using System.Text.Json;
+using Xunit;
+
+namespace SharpSafeNumerics.UnitTests;
+
+public sealed class RationalMutationKillTests
+{
+    private static Rational<int> R32(int n, int d) => Rational<int>.Create(n, d).Value;
+    private static Rational64 R64(long n, long d) => Rational64.Create(n, d).Value;
+    private static Rational128 R128(Int128 n, Int128 d) => Rational128.Create(n, d).Value;
+
+    [Fact]
+    public void Min_Max_Clamp_AllRationalTypes()
+    {
+        var a = R32(-3, 2);
+        var b = R32(1, 2);
+        var c = R32(5, 2);
+        Assert.Equal(a, Rational<int>.Min(a, b));
+        Assert.Equal(a, Rational<int>.Min(b, a));
+        Assert.Equal(a, Rational<int>.Min(a, a));
+        Assert.Equal(b, Rational<int>.Max(a, b));
+        Assert.Equal(b, Rational<int>.Max(b, a));
+        Assert.Equal(b, Rational<int>.Max(b, b));
+
+        Assert.Equal(a, Rational<int>.Clamp(R32(-10, 1), a, c).Value);
+        Assert.Equal(c, Rational<int>.Clamp(R32(10, 1), a, c).Value);
+        Assert.Equal(b, Rational<int>.Clamp(b, a, c).Value);
+        Assert.Equal(ArithmeticError.OutOfRange, Rational<int>.Clamp(b, c, a).Error);
+        Assert.Equal(ArithmeticError.Uninitialized, Rational<int>.Clamp(default, a, c).Error);
+        Assert.Equal(ArithmeticError.Uninitialized, Rational<int>.Clamp(b, default, c).Error);
+        Assert.Equal(ArithmeticError.Uninitialized, Rational<int>.Clamp(b, a, default).Error);
+
+        var a64 = R64(-3, 2);
+        var b64 = R64(1, 2);
+        var c64 = R64(5, 2);
+        Assert.Equal(a64, Rational64.Min(a64, b64));
+        Assert.Equal(a64, Rational64.Min(b64, a64));
+        Assert.Equal(b64, Rational64.Max(a64, b64));
+        Assert.Equal(b64, Rational64.Max(b64, a64));
+        Assert.Equal(b64, Rational64.Clamp(b64, a64, c64).Value);
+        Assert.Equal(a64, Rational64.Clamp(R64(-9, 1), a64, c64).Value);
+        Assert.Equal(c64, Rational64.Clamp(R64(9, 1), a64, c64).Value);
+        Assert.Equal(ArithmeticError.OutOfRange, Rational64.Clamp(b64, c64, a64).Error);
+
+        var a128 = R128(-3, 2);
+        var b128 = R128(1, 2);
+        var c128 = R128(5, 2);
+        Assert.Equal(a128, Rational128.Min(a128, b128));
+        Assert.Equal(a128, Rational128.Min(b128, a128));
+        Assert.Equal(b128, Rational128.Max(a128, b128));
+        Assert.Equal(b128, Rational128.Max(b128, a128));
+        Assert.Equal(b128, Rational128.Clamp(b128, a128, c128).Value);
+        Assert.Equal(a128, Rational128.Clamp(R128(-9, 1), a128, c128).Value);
+        Assert.Equal(c128, Rational128.Clamp(R128(9, 1), a128, c128).Value);
+        Assert.Equal(ArithmeticError.OutOfRange, Rational128.Clamp(b128, c128, a128).Error);
+    }
+
+    [Fact]
+    public void EndianCodecs_AllTypes_ValidAndFailurePaths()
+    {
+        Span<byte> buf = stackalloc byte[64];
+        Span<byte> tiny = stackalloc byte[2];
+
+        foreach (var endian in new[] { IntegerEndianness.LittleEndian, IntegerEndianness.BigEndian })
+        {
+            var r32 = R32(-123456, 789);
+            Assert.True(r32.TryWrite(buf, endian, out int w32));
+            Assert.Equal(8, w32);
+            Assert.True(Rational<int>.TryRead(buf[..w32], endian, out var back32));
+            Assert.Equal(r32, back32);
+            Assert.False(r32.TryWrite(tiny, endian, out _));
+            Assert.False(default(Rational<int>).TryWrite(buf, endian, out _));
+            Assert.False(Rational<int>.TryRead(tiny, endian, out _));
+
+            var r64 = R64(-9876543210L, 1234567L);
+            Assert.True(r64.TryWrite(buf, endian, out int w64));
+            Assert.Equal(16, w64);
+            Assert.True(Rational64.TryRead(buf[..w64], endian, out var back64));
+            Assert.Equal(r64, back64);
+            Assert.False(r64.TryWrite(tiny, endian, out _));
+            Assert.False(default(Rational64).TryWrite(buf, endian, out _));
+            Assert.False(Rational64.TryRead(tiny, endian, out _));
+
+            var r128 = R128(-new Int128(1, 2), new Int128(0, 7));
+            Assert.True(r128.TryWrite(buf, endian, out int w128));
+            Assert.Equal(32, w128);
+            Assert.True(Rational128.TryRead(buf[..w128], endian, out var back128));
+            Assert.Equal(r128, back128);
+            Assert.False(r128.TryWrite(tiny, endian, out _));
+            Assert.False(default(Rational128).TryWrite(buf, endian, out _));
+            Assert.False(Rational128.TryRead(tiny, endian, out _));
+        }
+
+        // Invalid endianness & zero/negative denominator bytes
+        Assert.False(R32(1, 2).TryWrite(buf, (IntegerEndianness)99, out _));
+        Assert.False(Rational<int>.TryRead(buf, (IntegerEndianness)99, out _));
+        buf.Clear();
+        Assert.False(Rational<int>.TryRead(buf[..8], IntegerEndianness.LittleEndian, out _));
+    }
+
+    [Fact]
+    public void ToFixed64_And_ToDecimal_AllRoundingModesAndOverflows()
+    {
+        // Invalid rounding enum
+        Assert.Equal(ArithmeticError.OutOfRange, R32(1, 2).ToFixed64((FixedRounding)99).Error);
+        Assert.Equal(ArithmeticError.OutOfRange, R32(1, 2).ToDecimal((FixedRounding)99).Error);
+        Assert.Equal(ArithmeticError.Uninitialized, default(Rational<int>).ToFixed64().Error);
+        Assert.Equal(ArithmeticError.Uninitialized, default(Rational<int>).ToDecimal().Error);
+
+        // ToFixed64 overflow & underflow
+        var hugePos = R64((long)int.MaxValue + 10, 1);
+        var hugeNeg = R64((long)int.MinValue - 10, 1);
+        Assert.Equal(ArithmeticError.Overflow, hugePos.ToFixed64().Error);
+        Assert.Equal(ArithmeticError.Underflow, hugeNeg.ToFixed64().Error);
+
+        // ToFixed64 rounding increment (1/3 is not representable in Q32.32)
+        var oneThird = R32(1, 3);
+        var negOneThird = R32(-1, 3);
+        Assert.Equal(ArithmeticError.Inexact, oneThird.ToFixed64(FixedRounding.Exact).Error);
+        var fFloor = oneThird.ToFixed64(FixedRounding.Floor);
+        var fCeil = oneThird.ToFixed64(FixedRounding.Ceiling);
+        Assert.True(fFloor.IsSuccess && fCeil.IsSuccess);
+        Assert.Equal(fFloor.Value.RawValue + 1, fCeil.Value.RawValue);
+
+        var nfFloor = negOneThird.ToFixed64(FixedRounding.Floor);
+        var nfCeil = negOneThird.ToFixed64(FixedRounding.Ceiling);
+        Assert.True(nfFloor.IsSuccess && nfCeil.IsSuccess);
+        Assert.Equal(nfFloor.Value.RawValue + 1, nfCeil.Value.RawValue);
+
+        // ToDecimal: exact dyadic/5-adic, inexact rounding, whole > max96 overflow & underflow, scale reduction loop
+        Assert.Equal(0.125m, R32(1, 8).ToDecimal().Value);
+        Assert.Equal(-0.04m, R32(-1, 25).ToDecimal().Value);
+        Assert.Equal(0.3333333333333333333333333333m, oneThird.ToDecimal(FixedRounding.ToZero).Value);
+        Assert.Equal(0.3333333333333333333333333334m, oneThird.ToDecimal(FixedRounding.Ceiling).Value);
+        Assert.Equal(-0.3333333333333333333333333334m, negOneThird.ToDecimal(FixedRounding.Floor).Value);
+
+        // Whole > max96 (79228162514264337593543950335)
+        Int128 overMax96 = ((Int128)1 << 96) + 5;
+        Assert.Equal(ArithmeticError.Overflow, R128(overMax96, 1).ToDecimal(FixedRounding.ToEven).Error);
+        Assert.Equal(ArithmeticError.Underflow, R128(-overMax96, 1).ToDecimal(FixedRounding.ToEven).Error);
+
+        // Boundary near decimal.MaxValue where rounding up triggers scale--
+        Int128 almostMax96 = ((Int128)1 << 96) - 1;
+        var nearMax = R128(almostMax96 * 3 - 1, 3);
+        var decNear = nearMax.ToDecimal(FixedRounding.ToEven);
+        Assert.True(decNear.IsSuccess);
+        Assert.Equal(decimal.MaxValue, decNear.Value);
+
+        // explicit operator decimal throws OverflowException on out-of-range
+        Assert.Throws<OverflowException>(() => (decimal)Rational<Int128>.Create(overMax96, 1).Value);
+    }
+
+    [Fact]
+    public void Parsing_Formatting_And_RationalMath_Helpers()
+    {
+        // Decimal & signed text parsing + invalid inputs
+        Assert.True(Rational<int>.TryParse("1.25".AsSpan(), out var p1));
+        Assert.Equal(R32(5, 4), p1);
+        Assert.True(Rational<int>.TryParse("-0.5".AsSpan(), out var p2));
+        Assert.Equal(R32(-1, 2), p2);
+        Assert.True(Rational<int>.TryParse("+2.5".AsSpan(), out var p3));
+        Assert.Equal(R32(5, 2), p3);
+        Assert.True(Rational<int>.TryParse("0.000".AsSpan(), out var p0));
+        Assert.Equal(Rational<int>.Zero, p0);
+
+        Assert.False(Rational<int>.TryParse("".AsSpan(), out _));
+        Assert.False(Rational<int>.TryParse("1/0".AsSpan(), out _));
+        Assert.False(Rational<int>.TryParse("1/2/3".AsSpan(), out _));
+        Assert.False(Rational<int>.TryParse("1..2".AsSpan(), out _));
+        Assert.False(Rational<int>.TryParse(".".AsSpan(), out _));
+        Assert.True(Rational<int>.TryParse("1.".AsSpan(), out var oneDot));
+        Assert.Equal(R32(1, 1), oneDot);
+        Assert.True(Rational<int>.TryParse(".5".AsSpan(), out var half));
+        Assert.Equal(R32(1, 2), half);
+        Assert.False(Rational<int>.TryParse("99999999999999999999999".AsSpan(), out _));
+        Assert.False(Rational<int>.TryParse("1.0000000000000000000000000000000001".AsSpan(), out _));
+
+        // UTF-8 format & parse + small buffers
+        Span<byte> u8 = stackalloc byte[64];
+        Span<byte> tiny8 = stackalloc byte[1];
+        Assert.True(R32(-7, 3).TryFormat(u8, out int bw));
+        Assert.Equal("-7/3", Encoding.UTF8.GetString(u8[..bw]));
+        Assert.True(Rational<int>.TryParse(u8[..bw], out var u8Parsed));
+        Assert.Equal(R32(-7, 3), u8Parsed);
+        Assert.False(R32(-7, 3).TryFormat(tiny8, out _));
+        Assert.False(default(Rational<int>).TryFormat(u8, out _));
+        Assert.False(Rational<int>.TryParse("not-valid"u8, out _));
+
+        // Explicit IParsable / ISpanParsable / IUtf8SpanParsable on Rational64 and Rational128
+        Assert.Equal(R64(3, 4), ParseViaInterface<Rational64>("3/4"));
+        Assert.Equal(R128(3, 4), ParseViaInterface<Rational128>("3/4"));
+        Assert.Throws<FormatException>(() => ParseViaInterface<Rational64>("bad"));
+        Assert.Throws<FormatException>(() => ParseViaInterface<Rational128>("bad"));
+        Assert.False(TryParseNullViaInterface<Rational64>());
+        Assert.False(TryParseNullViaInterface<Rational128>());
+
+        // RationalMath helpers
+        Assert.Equal(128, RationalMath.TrailingZeroCount(UInt128.Zero));
+        Assert.Equal(0, RationalMath.TrailingZeroCount(UInt128.One));
+        Assert.Equal(3, RationalMath.TrailingZeroCount(8));
+        Assert.Equal(64, RationalMath.TrailingZeroCount(new UInt128(1UL, 0UL)));
+        Assert.Equal(67, RationalMath.TrailingZeroCount(new UInt128(8UL, 0UL)));
+
+        Assert.Equal(1, RationalMath.CountDigits(UInt128.Zero));
+        Assert.Equal(1, RationalMath.CountDigits(9));
+        Assert.Equal(2, RationalMath.CountDigits(10));
+        Assert.Equal(20, RationalMath.CountDigits(ulong.MaxValue));
+        Assert.Equal(39, RationalMath.CountDigits(UInt128.MaxValue));
+    }
+
+    private static T ParseViaInterface<T>(string text)
+        where T : IParsable<T>, ISpanParsable<T>, IUtf8SpanParsable<T>
+    {
+        T a = T.Parse(text, null);
+        T b = T.Parse(text.AsSpan(), null);
+        T c = T.Parse(Encoding.UTF8.GetBytes(text), null);
+        Assert.Equal(a, b);
+        Assert.Equal(a, c);
+        Assert.True(T.TryParse(text, null, out var d));
+        Assert.True(T.TryParse(text.AsSpan(), null, out var e));
+        Assert.True(T.TryParse(Encoding.UTF8.GetBytes(text), null, out var f));
+        Assert.Equal(a, d);
+        Assert.Equal(a, e);
+        Assert.Equal(a, f);
+        return a;
+    }
+
+    private static bool TryParseNullViaInterface<T>() where T : IParsable<T> =>
+        T.TryParse(null, null, out _);
+
+    [Fact]
+    public void JsonConverters_AllRationalTypes_ValuesPropertyNamesAndErrors()
+    {
+        var opts = new JsonSerializerOptions();
+        opts.Converters.Add(new RationalJsonConverterFactory());
+        opts.Converters.Add(new Rational64JsonConverter());
+        opts.Converters.Add(new Rational128JsonConverter());
+
+        var factory = new RationalJsonConverterFactory();
+        Assert.True(factory.CanConvert(typeof(Rational<int>)));
+        Assert.True(factory.CanConvert(typeof(Rational<long>)));
+        Assert.True(factory.CanConvert(typeof(Rational<Int128>)));
+        Assert.False(factory.CanConvert(typeof(int)));
+        Assert.Throws<NotSupportedException>(() => factory.CreateConverter(typeof(int), opts));
+
+        // Round-trip values + dictionary keys (ReadAsPropertyName / WriteAsPropertyName) + JSON number token
+        var dict32 = new Dictionary<Rational<int>, Rational<int>> { [R32(1, 3)] = R32(-5, 7) };
+        string j32 = JsonSerializer.Serialize(dict32, opts);
+        var back32 = JsonSerializer.Deserialize<Dictionary<Rational<int>, Rational<int>>>(j32, opts)!;
+        Assert.Equal(R32(-5, 7), back32[R32(1, 3)]);
+        Assert.Equal(R32(5, 4), JsonSerializer.Deserialize<Rational<int>>("1.25", opts));
+
+        var dict64 = new Dictionary<Rational64, Rational64> { [R64(2, 5)] = R64(-9, 11) };
+        string j64 = JsonSerializer.Serialize(dict64, opts);
+        var back64 = JsonSerializer.Deserialize<Dictionary<Rational64, Rational64>>(j64, opts)!;
+        Assert.Equal(R64(-9, 11), back64[R64(2, 5)]);
+        Assert.Equal(R64(5, 4), JsonSerializer.Deserialize<Rational64>("1.25", opts));
+
+        var dict128 = new Dictionary<Rational128, Rational128> { [R128(3, 7)] = R128(-13, 17) };
+        string j128 = JsonSerializer.Serialize(dict128, opts);
+        var back128 = JsonSerializer.Deserialize<Dictionary<Rational128, Rational128>>(j128, opts)!;
+        Assert.Equal(R128(-13, 17), back128[R128(3, 7)]);
+        Assert.Equal(R128(5, 4), JsonSerializer.Deserialize<Rational128>("1.25", opts));
+
+        // Error paths: uninitialized write, uninitialized property name, bad token, bad string
+        Assert.Throws<JsonException>(() => JsonSerializer.Serialize(default(Rational<int>), opts));
+        Assert.Throws<JsonException>(() => JsonSerializer.Serialize(default(Rational64), opts));
+        Assert.Throws<JsonException>(() => JsonSerializer.Serialize(default(Rational128), opts));
+        Assert.Throws<JsonException>(() => JsonSerializer.Serialize(new Dictionary<Rational<int>, int> { [default] = 1 }, opts));
+        Assert.Throws<JsonException>(() => JsonSerializer.Serialize(new Dictionary<Rational64, int> { [default] = 1 }, opts));
+        Assert.Throws<JsonException>(() => JsonSerializer.Serialize(new Dictionary<Rational128, int> { [default] = 1 }, opts));
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Rational<int>>("true", opts));
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Rational64>("true", opts));
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Rational128>("true", opts));
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Rational<int>>("\"1/0\"", opts));
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Rational64>("\"1/0\"", opts));
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Rational128>("\"1/0\"", opts));
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Dictionary<Rational64, int>>("{\"bad\":1}", opts));
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Dictionary<Rational128, int>>("{\"bad\":1}", opts));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(7)]
+    public void SafeRational_Int32Batches_Hit256_128_AndScalar_WithSameDenomInvalidDivZeroNegAndOverflow(int count)
+    {
+        var left = new Rational<int>[count];
+        var right = new Rational<int>[count];
+        var vals = new Rational<int>[count];
+        var errs = new ArithmeticError[count];
+
+        // Carefully craft lanes so 256-bit (0..3), 128-bit (4..5), and scalar (6) all see:
+        // same denominators, different denominators, negative divisor, zero divisor, uninitialized, overflow!
+        Rational<int>[] patL = [R32(1, 6), R32(5, 6), default, R32(int.MaxValue, 1), R32(3, 4), default, R32(int.MaxValue, 1)];
+        Rational<int>[] patR = [R32(1, 6), R32(-2, 3), R32(1, 2), R32(int.MaxValue, 1), R32(1, 4), R32(0, 1), R32(-1, 2)];
+
+        for (int i = 0; i < count; i++)
+        {
+            left[i] = patL[i % patL.Length];
+            right[i] = patR[i % patR.Length];
+        }
+
+        // Add
+        Assert.Equal(BatchArithmeticError.None, SafeRational.TryAddBatch(left, right, vals, errs));
+        for (int i = 0; i < count; i++)
+        {
+            var r = Rational<int>.Add(left[i], right[i]);
+            Assert.Equal(r.Error, errs[i]);
+            Assert.Equal(r.IsSuccess ? r.Value : default, vals[i]);
+        }
+
+        // Subtract
+        Assert.Equal(BatchArithmeticError.None, SafeRational.TrySubtractBatch(left, right, vals, errs));
+        for (int i = 0; i < count; i++)
+        {
+            var r = Rational<int>.Subtract(left[i], right[i]);
+            Assert.Equal(r.Error, errs[i]);
+            Assert.Equal(r.IsSuccess ? r.Value : default, vals[i]);
+        }
+
+        // Multiply
+        Assert.Equal(BatchArithmeticError.None, SafeRational.TryMultiplyBatch(left, right, vals, errs));
+        for (int i = 0; i < count; i++)
+        {
+            var r = Rational<int>.Multiply(left[i], right[i]);
+            Assert.Equal(r.Error, errs[i]);
+            Assert.Equal(r.IsSuccess ? r.Value : default, vals[i]);
+        }
+
+        // Divide (include 0 and negative divisors in every SIMD block)
+        Rational<int>[] divR = [R32(-2, 3), R32(0, 1), R32(1, 2), R32(-1, 7), R32(0, 1), R32(-3, 5), R32(0, 1)];
+        for (int i = 0; i < count; i++) right[i] = divR[i % divR.Length];
+
+        Assert.Equal(BatchArithmeticError.None, SafeRational.TryDivideBatch(left, right, vals, errs));
+        for (int i = 0; i < count; i++)
+        {
+            var r = Rational<int>.Divide(left[i], right[i]);
+            Assert.Equal(r.Error, errs[i]);
+            Assert.Equal(r.IsSuccess ? r.Value : default, vals[i]);
+        }
+
+        // Scale (integer factor)
+        int factor = -3;
+        Assert.Equal(BatchArithmeticError.None, SafeRational.TryScaleBatch(left, factor, vals, errs));
+        for (int i = 0; i < count; i++)
+        {
+            var r = Rational<int>.Multiply(left[i], Rational<int>.FromInteger(factor));
+            Assert.Equal(r.Error, errs[i]);
+            Assert.Equal(r.IsSuccess ? r.Value : default, vals[i]);
+        }
+
+        // Also assert VectorWidthUsed via BatchArithmeticResult wrappers
+        int expectedW = count >= 4 ? (System.Runtime.Intrinsics.Vector256.IsHardwareAccelerated ? 256 : 128)
+            : count >= 2 ? (System.Runtime.Intrinsics.Vector128.IsHardwareAccelerated ? 128 : 0) : 0;
+        Assert.Equal(expectedW, SafeRational.AddBatch(left, right, vals, errs).VectorWidthUsed);
+        Assert.Equal(expectedW, SafeRational.SubtractBatch(left, right, vals, errs).VectorWidthUsed);
+        Assert.Equal(expectedW, SafeRational.MultiplyBatch(left, right, vals, errs).VectorWidthUsed);
+        Assert.Equal(expectedW, SafeRational.DivideBatch(left, right, vals, errs).VectorWidthUsed);
+        Assert.Equal(expectedW, SafeRational.ScaleBatch(left, factor, vals, errs).VectorWidthUsed);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(7)]
+    [InlineData(13)]
+    public void SafeRational_SameDenominatorBatches_Int32AndInt64(int count)
+    {
+        int[] l32 = new int[count], r32 = new int[count];
+        var v32 = new Rational<int>[count];
+        var e32 = new ArithmeticError[count];
+        int[] s32 = [0, 3, -6, int.MaxValue, int.MinValue, 9, -9];
+        int[] t32 = [0, 3, -6, 1, -1, 6, 3];
+        for (int i = 0; i < count; i++) { l32[i] = s32[i % s32.Length]; r32[i] = t32[i % t32.Length]; }
+
+        Assert.Equal(BatchArithmeticError.None, SafeRational.TryAddSameDenominatorBatch(l32, r32, 6, v32, e32));
+        for (int i = 0; i < count; i++)
+        {
+            var exp = Rational<int>.Add(R32(l32[i], 6), R32(r32[i], 6));
+            Assert.Equal(exp.Error, e32[i]);
+            Assert.Equal(exp.IsSuccess ? exp.Value : default, v32[i]);
+        }
+
+        Assert.Equal(BatchArithmeticError.None, SafeRational.TrySubtractSameDenominatorBatch(l32, r32, 6, v32, e32));
+        for (int i = 0; i < count; i++)
+        {
+            var exp = Rational<int>.Subtract(R32(l32[i], 6), R32(r32[i], 6));
+            Assert.Equal(exp.Error, e32[i]);
+            Assert.Equal(exp.IsSuccess ? exp.Value : default, v32[i]);
+        }
+
+        // Invalid denominator <= 0
+        Assert.Equal(BatchArithmeticError.None, SafeRational.TryAddSameDenominatorBatch(l32, r32, 0, v32, e32));
+        for (int i = 0; i < count; i++) Assert.Equal(ArithmeticError.DivideByZero, e32[i]);
+
+        // Int64 same denominator
+        long[] l64 = new long[count], r64 = new long[count];
+        var v64 = new Rational64[count];
+        var e64 = new ArithmeticError[count];
+        long[] s64 = [0, 3, -6, long.MaxValue, long.MinValue, 9, -9];
+        long[] t64 = [0, 3, -6, 1, -1, 6, 3];
+        for (int i = 0; i < count; i++) { l64[i] = s64[i % s64.Length]; r64[i] = t64[i % t64.Length]; }
+
+        Assert.Equal(BatchArithmeticError.None, SafeRational.TryAddSameDenominatorBatch(l64, r64, 6L, v64, e64));
+        for (int i = 0; i < count; i++)
+        {
+            var exp = Rational64.Add(R64(l64[i], 6L), R64(r64[i], 6L));
+            Assert.Equal(exp.Error, e64[i]);
+            Assert.Equal(exp.IsSuccess ? exp.Value : default, v64[i]);
+        }
+
+        Assert.Equal(BatchArithmeticError.None, SafeRational.TrySubtractSameDenominatorBatch(l64, r64, 6L, v64, e64));
+        for (int i = 0; i < count; i++)
+        {
+            var exp = Rational64.Subtract(R64(l64[i], 6L), R64(r64[i], 6L));
+            Assert.Equal(exp.Error, e64[i]);
+            Assert.Equal(exp.IsSuccess ? exp.Value : default, v64[i]);
+        }
+
+        Assert.Equal(BatchArithmeticError.None, SafeRational.TrySubtractSameDenominatorBatch(l64, r64, 0L, v64, e64));
+        for (int i = 0; i < count; i++) Assert.Equal(ArithmeticError.DivideByZero, e64[i]);
+        Assert.Equal(BatchArithmeticError.None, SafeRational.TrySubtractSameDenominatorBatch(l64, r64, -2L, v64, e64));
+        for (int i = 0; i < count; i++)
+        {
+            var exp = Rational64.Subtract(R64(l64[i], -2L), R64(r64[i], -2L));
+            Assert.Equal(exp.Error, e64[i]);
+        }
+    }
+
+    [Fact]
+    public void SafeRational_Rational64_And_Rational128_AllBatchOperationsAndErrors()
+    {
+        Rational64[] l64 = [R64(1, 2), default, R64(long.MaxValue, 1), R64(-3, 4)];
+        Rational64[] r64 = [R64(1, 3), R64(1, 2), R64(long.MaxValue, 1), R64(0, 1)];
+        var v64 = new Rational64[4];
+        var e64 = new ArithmeticError[4];
+
+        Assert.Equal(BatchArithmeticError.None, SafeRational.TryAddBatch(l64, r64, v64, e64));
+        Assert.Equal(R64(5, 6), v64[0]);
+        Assert.Equal(ArithmeticError.Uninitialized, e64[1]);
+        Assert.Equal(ArithmeticError.Overflow, e64[2]);
+
+        Assert.Equal(BatchArithmeticError.None, SafeRational.TrySubtractBatch(l64, r64, v64, e64));
+        Assert.Equal(R64(1, 6), v64[0]);
+        Assert.Equal(ArithmeticError.Uninitialized, e64[1]);
+
+        Assert.Equal(BatchArithmeticError.None, SafeRational.TryMultiplyBatch(l64, r64, v64, e64));
+        Assert.Equal(R64(1, 6), v64[0]);
+        Assert.Equal(ArithmeticError.Overflow, e64[2]);
+
+        Assert.Equal(BatchArithmeticError.None, SafeRational.TryDivideBatch(l64, r64, v64, e64));
+        Assert.Equal(R64(3, 2), v64[0]);
+        Assert.Equal(ArithmeticError.DivideByZero, e64[3]);
+
+        Assert.Equal(BatchArithmeticError.None, SafeRational.TryScaleBatch(l64, 3L, v64, e64));
+        Assert.Equal(R64(3, 2), v64[0]);
+        Assert.Equal(ArithmeticError.Uninitialized, e64[1]);
+
+        // Buffer errors for Rational64
+        Assert.Equal(BatchArithmeticError.LengthMismatch, SafeRational.TryAddBatch(l64, r64.AsSpan(0, 2), v64, e64));
+        Assert.Equal(BatchArithmeticError.LengthMismatch, SafeRational.TrySubtractBatch(l64, r64.AsSpan(0, 2), v64, e64));
+        Assert.Equal(BatchArithmeticError.LengthMismatch, SafeRational.TryMultiplyBatch(l64, r64.AsSpan(0, 2), v64, e64));
+        Assert.Equal(BatchArithmeticError.LengthMismatch, SafeRational.TryDivideBatch(l64, r64.AsSpan(0, 2), v64, e64));
+        Assert.Equal(BatchArithmeticError.DestinationTooSmall, SafeRational.TryScaleBatch(l64, 2L, v64.AsSpan(0, 2), e64));
+        Assert.Equal(BatchArithmeticError.OverlappingBuffers, SafeRational.TryAddBatch(l64, r64, l64, e64));
+
+        // Rational128
+        Rational128[] l128 = [R128(1, 2), default, R128(Int128.MaxValue, 1), R128(-3, 4)];
+        Rational128[] r128 = [R128(1, 3), R128(1, 2), R128(Int128.MaxValue, 1), R128(0, 1)];
+        var v128 = new Rational128[4];
+        var e128 = new ArithmeticError[4];
+
+        Assert.Equal(BatchArithmeticError.None, SafeRational.TryAddBatch(l128, r128, v128, e128));
+        Assert.Equal(R128(5, 6), v128[0]);
+        Assert.Equal(ArithmeticError.Uninitialized, e128[1]);
+        Assert.Equal(ArithmeticError.Overflow, e128[2]);
+
+        Assert.Equal(BatchArithmeticError.None, SafeRational.TrySubtractBatch(l128, r128, v128, e128));
+        Assert.Equal(R128(1, 6), v128[0]);
+
+        Assert.Equal(BatchArithmeticError.None, SafeRational.TryMultiplyBatch(l128, r128, v128, e128));
+        Assert.Equal(R128(1, 6), v128[0]);
+        Assert.Equal(ArithmeticError.Overflow, e128[2]);
+
+        Assert.Equal(BatchArithmeticError.None, SafeRational.TryDivideBatch(l128, r128, v128, e128));
+        Assert.Equal(R128(3, 2), v128[0]);
+        Assert.Equal(ArithmeticError.DivideByZero, e128[3]);
+
+        Assert.Equal(BatchArithmeticError.None, SafeRational.TryScaleBatch(l128, (Int128)3, v128, e128));
+        Assert.Equal(R128(3, 2), v128[0]);
+        Assert.Equal(ArithmeticError.Uninitialized, e128[1]);
+
+        // Buffer errors for Rational128
+        Assert.Equal(BatchArithmeticError.LengthMismatch, SafeRational.TryAddBatch(l128, r128.AsSpan(0, 2), v128, e128));
+        Assert.Equal(BatchArithmeticError.LengthMismatch, SafeRational.TrySubtractBatch(l128, r128.AsSpan(0, 2), v128, e128));
+        Assert.Equal(BatchArithmeticError.LengthMismatch, SafeRational.TryMultiplyBatch(l128, r128.AsSpan(0, 2), v128, e128));
+        Assert.Equal(BatchArithmeticError.LengthMismatch, SafeRational.TryDivideBatch(l128, r128.AsSpan(0, 2), v128, e128));
+        Assert.Equal(BatchArithmeticError.DestinationTooSmall, SafeRational.TryScaleBatch(l128, (Int128)2, v128.AsSpan(0, 2), e128));
+        Assert.Equal(BatchArithmeticError.OverlappingBuffers, SafeRational.TryScaleBatch(l128, (Int128)2, l128, e128));
+    }
+}

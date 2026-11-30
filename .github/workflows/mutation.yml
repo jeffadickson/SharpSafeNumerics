@@ -10,8 +10,14 @@ on:
       - 'tests/SharpSafeNumerics.UnitTests/**'
       - 'src/SharpSafeNumerics.Decimal/**'
       - 'tests/SharpSafeNumerics.DecimalTests/**'
+      - 'src/SharpSafeNumerics.Generator/**'
+      - 'tests/SharpSafeNumerics.GeneratorTests/**'
+      - 'src/SharpSafeNumerics.Analyzers/**'
+      - 'tests/SharpSafeNumerics.AnalyzerUnitTests/**'
       - 'stryker-decimal-config.json'
       - 'stryker-config.json'
+      - 'stryker-generator-config.json'
+      - 'stryker-analyzers-config.json'
       - '.github/workflows/mutation.yml'
   schedule:
     - cron: '17 10 * * 1'
@@ -51,4 +57,40 @@ jobs:
         with:
           name: decimal-mutation-report
           path: DecimalStrykerOutput
+          if-no-files-found: ignore
+  generator:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+      - run: dotnet tool restore
+      - run: dotnet test tests/SharpSafeNumerics.GeneratorTests -c Release
+      - name: Stryker.NET generator contracts
+        working-directory: src/SharpSafeNumerics.Generator
+        run: dotnet stryker --config-file ../../stryker-generator-config.json --concurrency 4 --output ../../GeneratorStrykerOutput
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generator-mutation-report
+          path: GeneratorStrykerOutput
+          if-no-files-found: ignore
+  analyzers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+      - run: dotnet tool restore
+      - run: dotnet test tests/SharpSafeNumerics.AnalyzerUnitTests -c Release
+      - name: Stryker.NET analyzer contracts
+        working-directory: src/SharpSafeNumerics.Analyzers
+        run: dotnet stryker --config-file ../../stryker-analyzers-config.json --concurrency 4 --output ../../AnalyzerStrykerOutput
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: analyzer-mutation-report
+          path: AnalyzerStrykerOutput
           if-no-files-found: ignore
