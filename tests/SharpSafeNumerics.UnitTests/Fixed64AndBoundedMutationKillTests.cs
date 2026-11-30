@@ -306,5 +306,13 @@ public sealed class Fixed64AndBoundedMutationKillTests
         Assert.Equal(F(3), SafeFixed.Clamp(F(3), F(3), F(3)).Value);
         Assert.Equal(ArithmeticError.Overflow, SafeFixed.FromDecimal(decimal.MaxValue, FixedRounding.ToEven).Error);
         Assert.True(SafeFixed.FromDecimal(123456.7890123456789012345678m, FixedRounding.ToEven).IsSuccess);
+
+        // Fixed64 ToDecimal: exactFracDigits == 28 (raw = 1<<4 = 2^-28, uses bits[2]) and multi-digit intPart + fracPart=1
+        var twoNeg28 = SafeFixed.ToDecimal(Fixed64.FromRaw(1L << 4), FixedRounding.Exact);
+        Assert.True(twoNeg28.IsSuccess);
+        Assert.Equal(0.0000000037252902984619140625m, twoNeg28.Value);
+        Assert.Equal(1.0000000002328306436538696289m, SafeFixed.ToDecimal(Fixed64.FromRaw((1L << 32) + 1), FixedRounding.ToZero).Value);
+        Assert.Equal(1000.0000000002328306436538696m, SafeFixed.ToDecimal(Fixed64.FromRaw((1000L << 32) + 1), FixedRounding.ToZero).Value);
+        Assert.Equal(2147483647m, SafeFixed.ToDecimal(Fixed64.FromRaw((long)int.MaxValue << 32), FixedRounding.Exact).Value);
     }
 }

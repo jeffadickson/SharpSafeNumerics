@@ -39,24 +39,15 @@ public static partial class SafeInteger
                 Avx2.AddSaturate(a, b).StoreUnsafe(ref dRef, (nuint)i);
             }
         }
-        if (maximumVectorWidth >= 128 && Sse2.IsSupported)
+        if (maximumVectorWidth >= 128 && (Sse2.IsSupported || AdvSimd.IsSupported))
         {
             for (; i <= count - 16; i += 16)
             {
                 if (vectorWidthUsed == 0) vectorWidthUsed = 128;
                 var a = Vector128.LoadUnsafe(ref lRef, (nuint)i);
                 var b = Vector128.LoadUnsafe(ref rRef, (nuint)i);
-                Sse2.AddSaturate(a, b).StoreUnsafe(ref dRef, (nuint)i);
-            }
-        }
-        else if (maximumVectorWidth >= 128 && AdvSimd.IsSupported)
-        {
-            for (; i <= count - 16; i += 16)
-            {
-                if (vectorWidthUsed == 0) vectorWidthUsed = 128;
-                var a = Vector128.LoadUnsafe(ref lRef, (nuint)i);
-                var b = Vector128.LoadUnsafe(ref rRef, (nuint)i);
-                AdvSimd.AddSaturate(a, b).StoreUnsafe(ref dRef, (nuint)i);
+                var r128 = Sse2.IsSupported ? Sse2.AddSaturate(a, b) : AdvSimd.AddSaturate(a, b);
+                r128.StoreUnsafe(ref dRef, (nuint)i);
             }
         }
         for (; i < count; i++)
@@ -91,24 +82,15 @@ public static partial class SafeInteger
                 Avx2.SubtractSaturate(a, b).StoreUnsafe(ref dRef, (nuint)i);
             }
         }
-        if (maximumVectorWidth >= 128 && Sse2.IsSupported)
+        if (maximumVectorWidth >= 128 && (Sse2.IsSupported || AdvSimd.IsSupported))
         {
             for (; i <= count - 16; i += 16)
             {
                 if (vectorWidthUsed == 0) vectorWidthUsed = 128;
                 var a = Vector128.LoadUnsafe(ref lRef, (nuint)i);
                 var b = Vector128.LoadUnsafe(ref rRef, (nuint)i);
-                Sse2.SubtractSaturate(a, b).StoreUnsafe(ref dRef, (nuint)i);
-            }
-        }
-        else if (maximumVectorWidth >= 128 && AdvSimd.IsSupported)
-        {
-            for (; i <= count - 16; i += 16)
-            {
-                if (vectorWidthUsed == 0) vectorWidthUsed = 128;
-                var a = Vector128.LoadUnsafe(ref lRef, (nuint)i);
-                var b = Vector128.LoadUnsafe(ref rRef, (nuint)i);
-                AdvSimd.SubtractSaturate(a, b).StoreUnsafe(ref dRef, (nuint)i);
+                var r128 = Sse2.IsSupported ? Sse2.SubtractSaturate(a, b) : AdvSimd.SubtractSaturate(a, b);
+                r128.StoreUnsafe(ref dRef, (nuint)i);
             }
         }
         for (; i < count; i++)
@@ -143,24 +125,15 @@ public static partial class SafeInteger
                 Avx2.AddSaturate(a, b).StoreUnsafe(ref dRef, (nuint)i);
             }
         }
-        if (maximumVectorWidth >= 128 && Sse2.IsSupported)
+        if (maximumVectorWidth >= 128 && (Sse2.IsSupported || AdvSimd.IsSupported))
         {
             for (; i <= count - 16; i += 16)
             {
                 if (vectorWidthUsed == 0) vectorWidthUsed = 128;
                 var a = Vector128.LoadUnsafe(ref lRef, (nuint)i);
                 var b = Vector128.LoadUnsafe(ref rRef, (nuint)i);
-                Sse2.AddSaturate(a, b).StoreUnsafe(ref dRef, (nuint)i);
-            }
-        }
-        else if (maximumVectorWidth >= 128 && AdvSimd.IsSupported)
-        {
-            for (; i <= count - 16; i += 16)
-            {
-                if (vectorWidthUsed == 0) vectorWidthUsed = 128;
-                var a = Vector128.LoadUnsafe(ref lRef, (nuint)i);
-                var b = Vector128.LoadUnsafe(ref rRef, (nuint)i);
-                AdvSimd.AddSaturate(a, b).StoreUnsafe(ref dRef, (nuint)i);
+                var r128 = Sse2.IsSupported ? Sse2.AddSaturate(a, b) : AdvSimd.AddSaturate(a, b);
+                r128.StoreUnsafe(ref dRef, (nuint)i);
             }
         }
         for (; i < count; i++)
@@ -195,24 +168,15 @@ public static partial class SafeInteger
                 Avx2.SubtractSaturate(a, b).StoreUnsafe(ref dRef, (nuint)i);
             }
         }
-        if (maximumVectorWidth >= 128 && Sse2.IsSupported)
+        if (maximumVectorWidth >= 128 && (Sse2.IsSupported || AdvSimd.IsSupported))
         {
             for (; i <= count - 16; i += 16)
             {
                 if (vectorWidthUsed == 0) vectorWidthUsed = 128;
                 var a = Vector128.LoadUnsafe(ref lRef, (nuint)i);
                 var b = Vector128.LoadUnsafe(ref rRef, (nuint)i);
-                Sse2.SubtractSaturate(a, b).StoreUnsafe(ref dRef, (nuint)i);
-            }
-        }
-        else if (maximumVectorWidth >= 128 && AdvSimd.IsSupported)
-        {
-            for (; i <= count - 16; i += 16)
-            {
-                if (vectorWidthUsed == 0) vectorWidthUsed = 128;
-                var a = Vector128.LoadUnsafe(ref lRef, (nuint)i);
-                var b = Vector128.LoadUnsafe(ref rRef, (nuint)i);
-                AdvSimd.SubtractSaturate(a, b).StoreUnsafe(ref dRef, (nuint)i);
+                var r128 = Sse2.IsSupported ? Sse2.SubtractSaturate(a, b) : AdvSimd.SubtractSaturate(a, b);
+                r128.StoreUnsafe(ref dRef, (nuint)i);
             }
         }
         for (; i < count; i++)
@@ -247,24 +211,15 @@ public static partial class SafeInteger
                 Avx2.AddSaturate(a, b).StoreUnsafe(ref dRef, (nuint)i);
             }
         }
-        if (maximumVectorWidth >= 128 && Sse2.IsSupported)
+        if (maximumVectorWidth >= 128 && (Sse2.IsSupported || AdvSimd.IsSupported))
         {
             for (; i <= count - 8; i += 8)
             {
                 if (vectorWidthUsed == 0) vectorWidthUsed = 128;
                 var a = Vector128.LoadUnsafe(ref lRef, (nuint)i);
                 var b = Vector128.LoadUnsafe(ref rRef, (nuint)i);
-                Sse2.AddSaturate(a, b).StoreUnsafe(ref dRef, (nuint)i);
-            }
-        }
-        else if (maximumVectorWidth >= 128 && AdvSimd.IsSupported)
-        {
-            for (; i <= count - 8; i += 8)
-            {
-                if (vectorWidthUsed == 0) vectorWidthUsed = 128;
-                var a = Vector128.LoadUnsafe(ref lRef, (nuint)i);
-                var b = Vector128.LoadUnsafe(ref rRef, (nuint)i);
-                AdvSimd.AddSaturate(a, b).StoreUnsafe(ref dRef, (nuint)i);
+                var r128 = Sse2.IsSupported ? Sse2.AddSaturate(a, b) : AdvSimd.AddSaturate(a, b);
+                r128.StoreUnsafe(ref dRef, (nuint)i);
             }
         }
         for (; i < count; i++)
@@ -299,24 +254,15 @@ public static partial class SafeInteger
                 Avx2.SubtractSaturate(a, b).StoreUnsafe(ref dRef, (nuint)i);
             }
         }
-        if (maximumVectorWidth >= 128 && Sse2.IsSupported)
+        if (maximumVectorWidth >= 128 && (Sse2.IsSupported || AdvSimd.IsSupported))
         {
             for (; i <= count - 8; i += 8)
             {
                 if (vectorWidthUsed == 0) vectorWidthUsed = 128;
                 var a = Vector128.LoadUnsafe(ref lRef, (nuint)i);
                 var b = Vector128.LoadUnsafe(ref rRef, (nuint)i);
-                Sse2.SubtractSaturate(a, b).StoreUnsafe(ref dRef, (nuint)i);
-            }
-        }
-        else if (maximumVectorWidth >= 128 && AdvSimd.IsSupported)
-        {
-            for (; i <= count - 8; i += 8)
-            {
-                if (vectorWidthUsed == 0) vectorWidthUsed = 128;
-                var a = Vector128.LoadUnsafe(ref lRef, (nuint)i);
-                var b = Vector128.LoadUnsafe(ref rRef, (nuint)i);
-                AdvSimd.SubtractSaturate(a, b).StoreUnsafe(ref dRef, (nuint)i);
+                var r128 = Sse2.IsSupported ? Sse2.SubtractSaturate(a, b) : AdvSimd.SubtractSaturate(a, b);
+                r128.StoreUnsafe(ref dRef, (nuint)i);
             }
         }
         for (; i < count; i++)
@@ -351,24 +297,15 @@ public static partial class SafeInteger
                 Avx2.AddSaturate(a, b).StoreUnsafe(ref dRef, (nuint)i);
             }
         }
-        if (maximumVectorWidth >= 128 && Sse2.IsSupported)
+        if (maximumVectorWidth >= 128 && (Sse2.IsSupported || AdvSimd.IsSupported))
         {
             for (; i <= count - 8; i += 8)
             {
                 if (vectorWidthUsed == 0) vectorWidthUsed = 128;
                 var a = Vector128.LoadUnsafe(ref lRef, (nuint)i);
                 var b = Vector128.LoadUnsafe(ref rRef, (nuint)i);
-                Sse2.AddSaturate(a, b).StoreUnsafe(ref dRef, (nuint)i);
-            }
-        }
-        else if (maximumVectorWidth >= 128 && AdvSimd.IsSupported)
-        {
-            for (; i <= count - 8; i += 8)
-            {
-                if (vectorWidthUsed == 0) vectorWidthUsed = 128;
-                var a = Vector128.LoadUnsafe(ref lRef, (nuint)i);
-                var b = Vector128.LoadUnsafe(ref rRef, (nuint)i);
-                AdvSimd.AddSaturate(a, b).StoreUnsafe(ref dRef, (nuint)i);
+                var r128 = Sse2.IsSupported ? Sse2.AddSaturate(a, b) : AdvSimd.AddSaturate(a, b);
+                r128.StoreUnsafe(ref dRef, (nuint)i);
             }
         }
         for (; i < count; i++)
@@ -403,24 +340,15 @@ public static partial class SafeInteger
                 Avx2.SubtractSaturate(a, b).StoreUnsafe(ref dRef, (nuint)i);
             }
         }
-        if (maximumVectorWidth >= 128 && Sse2.IsSupported)
+        if (maximumVectorWidth >= 128 && (Sse2.IsSupported || AdvSimd.IsSupported))
         {
             for (; i <= count - 8; i += 8)
             {
                 if (vectorWidthUsed == 0) vectorWidthUsed = 128;
                 var a = Vector128.LoadUnsafe(ref lRef, (nuint)i);
                 var b = Vector128.LoadUnsafe(ref rRef, (nuint)i);
-                Sse2.SubtractSaturate(a, b).StoreUnsafe(ref dRef, (nuint)i);
-            }
-        }
-        else if (maximumVectorWidth >= 128 && AdvSimd.IsSupported)
-        {
-            for (; i <= count - 8; i += 8)
-            {
-                if (vectorWidthUsed == 0) vectorWidthUsed = 128;
-                var a = Vector128.LoadUnsafe(ref lRef, (nuint)i);
-                var b = Vector128.LoadUnsafe(ref rRef, (nuint)i);
-                AdvSimd.SubtractSaturate(a, b).StoreUnsafe(ref dRef, (nuint)i);
+                var r128 = Sse2.IsSupported ? Sse2.SubtractSaturate(a, b) : AdvSimd.SubtractSaturate(a, b);
+                r128.StoreUnsafe(ref dRef, (nuint)i);
             }
         }
         for (; i < count; i++)

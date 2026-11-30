@@ -680,6 +680,29 @@ public sealed class RationalMutationKillTests
             Assert.Equal(BatchArithmeticError.None, SafeRational.TrySameDenominatorBatchInt64Core(a64s, b64s, 0L, v64s, e64s, false));
             for (int k = 0; k < cnt; k++) Assert.Equal(default, v64s[k]);
         }
+
+        // Core Pass 6 Rational.cs kills
+        Span<byte> exact3 = stackalloc byte[3];
+        Assert.True(R32(1, 3).TryFormat(exact3, out int bw3) && bw3 == 3);
+        Assert.False(Rational<short>.TryParse("1/2".AsSpan(), out _));
+        Assert.False(Rational<int>.TryParse("/2".AsSpan(), out _));
+        Assert.False(Rational<int>.TryParse("1/".AsSpan(), out _));
+        byte[] u128 = new byte[128]; Array.Fill(u128, (byte)'0');
+        Assert.True(Rational<int>.TryParse(u128, out var z128) && z128 == Rational<int>.Zero);
+        Assert.False(Rational<int>.TryParse(new byte[] { 0x80 }, out _));
+        Assert.Equal(0, default(Rational<int>).GetHashCode());
+        Assert.NotEqual(0, R32(3, 5).GetHashCode());
+        Assert.True(Rational<int>.TryParse("-2147483648".AsSpan(), out var rMin) && rMin == R32(int.MinValue, 1));
+        Assert.True(Rational<int>.TryParse("2147483647".AsSpan(), out var rMax) && rMax == R32(int.MaxValue, 1));
+        Assert.False(Rational<int>.TryParse("2147483648".AsSpan(), out _));
+        Assert.True(Rational<int>.TryParse("0.9".AsSpan(), out var r09) && r09 == R32(9, 10));
+        Assert.False(Rational<int>.TryParse("0.a".AsSpan(), out _));
+        Assert.False(Rational<int>.TryParse("0.!".AsSpan(), out _));
+        Assert.True(Rational<Int128>.TryParse(("0." + new string('0', 37) + "5").AsSpan(), out _));
+        var feS = Assert.Throws<FormatException>(() => ParseViaInterface<Rational<int>>("bad"));
+        Assert.False(string.IsNullOrWhiteSpace(feS.Message));
+        var feU = Assert.Throws<FormatException>(() => ParseUtf8Fail<Rational<int>>("bad"u8));
+        Assert.False(string.IsNullOrWhiteSpace(feU.Message));
     }
 
     private static T ParseStringNull<T>() where T : IParsable<T> => T.Parse(null!, null);
