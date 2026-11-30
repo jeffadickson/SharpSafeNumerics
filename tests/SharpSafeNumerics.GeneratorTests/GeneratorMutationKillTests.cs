@@ -256,17 +256,126 @@ public sealed class GeneratorMutationKillTests
                 [BoundedInteger(typeof(int), "10", "20", OverflowPolicy = ArithmeticPolicy.Wrap, WrapWithinDomain = true, GenerateJsonConverter = true, Unit = "deg")]
                 public readonly partial struct WrapJsonInt;
 
+                [BoundedInteger(typeof(uint), "10", "20", OverflowPolicy = ArithmeticPolicy.Wrap, WrapWithinDomain = true, GenerateJsonConverter = true)]
+                public readonly partial struct WrapJsonUInt;
+
                 [BoundedInteger(typeof(byte), "0", "200", OverflowPolicy = ArithmeticPolicy.Saturate, DefaultPolicy = DefaultValuePolicy.ZeroValid, GenerateJsonConverter = true)]
                 public readonly partial struct ZeroValidJsonByte;
 
+                [BoundedInteger(typeof(sbyte), "-50", "50", GenerateJsonConverter = true)]
+                public readonly partial struct JsonSByte;
+
                 [BoundedInteger(typeof(short), "-50", "50", OverflowPolicy = ArithmeticPolicy.Throw, Endianness = IntegerEndianness.BigEndian, GenerateJsonConverter = true)]
                 internal partial struct ThrowJsonShort;
+
+                [BoundedInteger(typeof(ushort), "0", "500", GenerateJsonConverter = true)]
+                public readonly partial struct JsonUShort;
+
+                [BoundedInteger(typeof(long), "-1000", "1000", GenerateJsonConverter = true)]
+                public readonly partial struct JsonLong;
+
+                [BoundedInteger(typeof(ulong), "0", "1000", GenerateJsonConverter = true)]
+                public readonly partial struct JsonULong;
+
+                [BoundedInteger(typeof(System.Int128), "-1000", "1000", GenerateJsonConverter = true)]
+                public readonly partial struct JsonInt128;
+
+                [BoundedInteger(typeof(nint), "-100", "100", GenerateJsonConverter = true)]
+                public readonly partial struct JsonNInt;
+
+                [BoundedInteger(typeof(int), "0", "255", TextPolicy = IntegerTextPolicy.InvariantHexadecimal, GenerateJsonConverter = true)]
+                public readonly partial struct JsonHexInt;
             }
             """;
         var (intOut, intRes) = GenerateInt(intSource);
         Assert.Empty(intRes.Diagnostics);
-        Assert.Equal(3, intRes.GeneratedTrees.Length);
+        Assert.Equal(11, intRes.GeneratedTrees.Length);
         AssertCompiles(intOut);
+        string allIntGen = string.Join("\n", intRes.GeneratedTrees.Select(t => t.ToString()));
+        Assert.Contains("TryGetSByte", allIntGen);
+        Assert.Contains("TryGetUInt16", allIntGen);
+        Assert.Contains("TryGetUInt32", allIntGen);
+        Assert.Contains("TryGetInt64", allIntGen);
+        Assert.Contains("TryGetUInt64", allIntGen);
+        Assert.Contains("(int)value.Value", allIntGen);
+        Assert.Contains("(uint)value.Value", allIntGen);
+        Assert.Contains("unchecked((uint)finalOrd)", allIntGen);
+    }
+
+    [Fact]
+    public void Exact_GetHashCode_And_BoundedFixed_MinMax_Unit_WrapOptions()
+    {
+        // Exact hash checks kill * -> / and ^ -> ~^ mutants on all 7 incremental model classes
+        var io = new BoundedIntegerGenerator.Options
+        {
+            OverflowPolicy = "Wrap", DefaultPolicy = "ZeroValid", TextPolicy = "InvariantHexadecimal",
+            Endianness = "BigEndian", SerializationWidth = 8, WrapWithinDomain = true,
+            GenerateJsonConverter = true, Unit = "Hz"
+        };
+        int expectedIo = unchecked((((((((io.OverflowPolicy.GetHashCode() * 397 ^ io.DefaultPolicy.GetHashCode()) * 397 ^ io.TextPolicy.GetHashCode()) * 397 ^ io.Endianness.GetHashCode()) * 397 ^ io.SerializationWidth) * 397 ^ 1) * 397 ^ 1) * 397 ^ "Hz".GetHashCode()));
+        Assert.Equal(expectedIo, io.GetHashCode());
+
+        var st = new BoundedIntegerGenerator.Storage("long", 8, true, true);
+        int expectedSt = unchecked((((st.Type.GetHashCode() * 397 ^ 8) * 397 ^ 1) * 397 ^ 1));
+        Assert.Equal(expectedSt, st.GetHashCode());
+
+        var dm = new BoundedIntegerGenerator.DomainModel("N", "T", "H", true, true, st, "0", "9", io, 8);
+        int expectedDm = unchecked((((((((((("N".GetHashCode() * 397 ^ "T".GetHashCode()) * 397 ^ "H".GetHashCode()) * 397 ^ 1) * 397 ^ 1) * 397 ^ st.GetHashCode()) * 397 ^ "0".GetHashCode()) * 397 ^ "9".GetHashCode()) * 397 ^ io.GetHashCode()) * 397 ^ 8)));
+        Assert.Equal(expectedDm, dm.GetHashCode());
+
+        var diag = Diagnostic.Create(new DiagnosticDescriptor("T", "t", "m", "c", DiagnosticSeverity.Error, true), Location.None);
+        var gr = new BoundedIntegerGenerator.GenerationResult(dm, diag);
+        Assert.Equal(unchecked((dm.GetHashCode() * 397) ^ diag.GetHashCode()), gr.GetHashCode());
+
+        var fo = new BoundedFixedGenerator.FixedOptions
+        {
+            OverflowPolicy = "Wrap", DefaultPolicy = "ZeroValid", Endianness = "BigEndian",
+            Unit = "m", WrapWithinDomain = true, GenerateJsonConverter = true
+        };
+        int expectedFo = unchecked((((((fo.OverflowPolicy.GetHashCode() * 397 ^ fo.DefaultPolicy.GetHashCode()) * 397 ^ fo.Endianness.GetHashCode()) * 397 ^ "m".GetHashCode()) * 397 ^ 1) * 397 ^ 1));
+        Assert.Equal(expectedFo, fo.GetHashCode());
+
+        var fm = new BoundedFixedGenerator.FixedDomainModel("N", "F", "H", true, true, 16, -5L, 5L, fo);
+        int expectedFm = unchecked(((((((((("N".GetHashCode() * 397 ^ "F".GetHashCode()) * 397 ^ "H".GetHashCode()) * 397 ^ 1) * 397 ^ 1) * 397 ^ 16) * 397 ^ (-5L).GetHashCode()) * 397 ^ 5L.GetHashCode()) * 397 ^ fo.GetHashCode())));
+        Assert.Equal(expectedFm, fm.GetHashCode());
+
+        var fgr = new BoundedFixedGenerator.GenerationResult(fm, diag);
+        Assert.Equal(unchecked((fm.GetHashCode() * 397) ^ diag.GetHashCode()), fgr.GetHashCode());
+
+        // BoundedFixed long.MinValue / long.MaxValue bounds + Unit=null + WrapWithinDomain/Unit diagnostics
+        const string extremeFixed = """
+            using SharpSafeNumerics;
+            [BoundedFixed(16, long.MinValue, long.MaxValue, Unit = null)]
+            public readonly partial struct FullRangeFixed;
+            """;
+        var (extOut, extRes) = GenerateFixed(extremeFixed);
+        Assert.Empty(extRes.Diagnostics);
+        AssertCompiles(extOut);
+        string extText = extRes.GeneratedTrees[0].ToString();
+        Assert.Contains("long.MinValue", extText);
+        Assert.Contains("long.MaxValue", extText);
+
+        var (_, badWrap) = GenerateFixed("using SharpSafeNumerics;\n[BoundedFixed(16, 0, 100, OverflowPolicy = ArithmeticPolicy.Reject, WrapWithinDomain = true)] partial struct F;");
+        Assert.Equal("SSNF006", Assert.Single(badWrap.Diagnostics).Id);
+        var (_, badUnit1) = GenerateFixed("using SharpSafeNumerics;\n[BoundedFixed(16, 0, 100, Unit = \"  \")] partial struct F;");
+        Assert.Equal("SSNF006", Assert.Single(badUnit1.Diagnostics).Id);
+        var (_, badUnit2) = GenerateFixed("using SharpSafeNumerics;\n[BoundedFixed(16, 0, 100, Unit = \"a\\tb\")] partial struct F;");
+        Assert.Equal("SSNF006", Assert.Single(badUnit2.Diagnostics).Id);
+    }
+
+    [Theory]
+    [InlineData("__ssnRaw")] [InlineData("__ssnValid")] [InlineData("__ssnQuantize")] [InlineData("__ssnFinish")] [InlineData("__ssnJsonConverter")]
+    [InlineData("OverflowPolicy")] [InlineData("DefaultPolicy")] [InlineData("SerializationWidth")] [InlineData("SerializationEndianness")] [InlineData("Unit")]
+    [InlineData("IsValid")] [InlineData("TryGetRawValue")] [InlineData("TryCreateFromRaw")] [InlineData("get_IsValid")] [InlineData("get_RawValue")]
+    [InlineData("FromInt64")] [InlineData("FromRatio")] [InlineData("ToInt64")] [InlineData("ToDouble")]
+    [InlineData("Subtract")] [InlineData("Multiply")] [InlineData("Divide")] [InlineData("Negate")] [InlineData("Abs")] [InlineData("Sqrt")] [InlineData("Min")] [InlineData("Max")]
+    [InlineData("TryFormat")] [InlineData("TryParse")] [InlineData("Parse")] [InlineData("TryRead")]
+    [InlineData("ToString")] [InlineData("Equals")] [InlineData("GetHashCode")] [InlineData("CompareTo")]
+    [InlineData("op_Explicit")] [InlineData("op_Equality")] [InlineData("op_Inequality")] [InlineData("op_LessThan")] [InlineData("op_GreaterThan")] [InlineData("op_LessThanOrEqual")] [InlineData("op_GreaterThanOrEqual")]
+    public void BoundedFixed_ReservedNames_TriggerSSNF005(string reserved)
+    {
+        var (_, res) = GenerateFixed($"using SharpSafeNumerics;\n[BoundedFixed(16, 0, 100)] partial struct F {{ public static int {reserved}() => 0; }}");
+        Assert.Equal("SSNF005", Assert.Single(res.Diagnostics).Id);
     }
 
     private static (Compilation Output, GeneratorDriverRunResult Result) GenerateFixed(string source) =>

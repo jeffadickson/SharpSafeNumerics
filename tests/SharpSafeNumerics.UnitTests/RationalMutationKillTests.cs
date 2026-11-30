@@ -289,6 +289,7 @@ public sealed class RationalMutationKillTests
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
+    [InlineData(4)]
     [InlineData(7)]
     public void SafeRational_Int32Batches_Hit256_128_AndScalar_WithSameDenomInvalidDivZeroNegAndOverflow(int count)
     {
@@ -296,6 +297,7 @@ public sealed class RationalMutationKillTests
         var right = new Rational<int>[count];
         var vals = new Rational<int>[count];
         var errs = new ArithmeticError[count];
+        Array.Fill(vals, R32(99, 1));
 
         // Carefully craft lanes so 256-bit (0..3), 128-bit (4..5), and scalar (6) all see:
         // same denominators, different denominators, negative divisor, zero divisor, uninitialized, overflow!
@@ -616,6 +618,35 @@ public sealed class RationalMutationKillTests
         Assert.Equal(ArithmeticError.Underflow, o64E[3]);
         Assert.Equal(BatchArithmeticError.None, SafeRational.TrySubtractSameDenominatorBatch(o64L, o64R, long.MinValue, o64V, o64E));
         Assert.Equal(ArithmeticError.Overflow, o64E[4]);
+
+        // Unsupported backend (short) returns default/invalid for Zero, One, FromInteger
+        Assert.False(Rational<short>.Zero.IsValid);
+        Assert.False(Rational<short>.One.IsValid);
+        Assert.False(Rational<short>.FromInteger((short)5).IsValid);
+        var exNum = Assert.Throws<InvalidOperationException>(() => _ = default(Rational<int>).Numerator);
+        Assert.False(string.IsNullOrWhiteSpace(exNum.Message));
+        var exDen = Assert.Throws<InvalidOperationException>(() => _ = default(Rational<int>).Denominator);
+        Assert.False(string.IsNullOrWhiteSpace(exDen.Message));
+
+        // Exact Int128.MinValue and Int128.MaxValue in ToInt128
+        Assert.Equal(Int128.MinValue, R128(Int128.MinValue, 1).ToInt128().Value);
+        Assert.Equal(Int128.MaxValue, R128(Int128.MaxValue, 1).ToInt128().Value);
+        // Right operand uninitialized in scalar tail (count == 1)
+        var oneL = new[] { R32(1, 2) };
+        var oneR = new Rational<int>[] { default };
+        var oneV = new[] { R32(99, 1) };
+        var oneE = new ArithmeticError[1];
+        Assert.Equal(BatchArithmeticError.None, SafeRational.TryAddBatch(oneL, oneR, oneV, oneE));
+        Assert.Equal(ArithmeticError.Uninitialized, oneE[0]);
+        Assert.Equal(default, oneV[0]);
+        Array.Fill(oneV, R32(99, 1));
+        Assert.Equal(BatchArithmeticError.None, SafeRational.TryMultiplyBatch(oneL, oneR, oneV, oneE));
+        Assert.Equal(ArithmeticError.Uninitialized, oneE[0]);
+        Assert.Equal(default, oneV[0]);
+        Array.Fill(oneV, R32(99, 1));
+        Assert.Equal(BatchArithmeticError.None, SafeRational.TryDivideBatch(oneL, oneR, oneV, oneE));
+        Assert.Equal(ArithmeticError.Uninitialized, oneE[0]);
+        Assert.Equal(default, oneV[0]);
     }
 
     private static T ParseStringNull<T>() where T : IParsable<T> => T.Parse(null!, null);

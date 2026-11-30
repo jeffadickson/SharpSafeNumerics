@@ -408,7 +408,7 @@ public sealed class BatchMutationKillTests
 
         var addU64Res = SafeInteger.AddBatch(lu64, ru64, vu64, eu64);
         Assert.Equal(BatchArithmeticError.None, addU64Res.Error);
-        Assert.Equal(ExpectedWidth(count, 8, 512), addU64Res.VectorWidthUsed);
+        Assert.Equal(ExpectedWidth(count, 8, 256), addU64Res.VectorWidthUsed);
         for (int i = 0; i < count; i++)
         {
             var ee = SafeInteger.TryAdd(lu64[i], ru64[i], out ulong ev);
@@ -418,7 +418,7 @@ public sealed class BatchMutationKillTests
 
         var subU64Res = SafeInteger.SubtractBatch(lu64, ru64, vu64, eu64);
         Assert.Equal(BatchArithmeticError.None, subU64Res.Error);
-        Assert.Equal(ExpectedWidth(count, 8, 512), subU64Res.VectorWidthUsed);
+        Assert.Equal(ExpectedWidth(count, 8, 256), subU64Res.VectorWidthUsed);
         for (int i = 0; i < count; i++)
         {
             var ee = SafeInteger.TrySubtract(lu64[i], ru64[i], out ulong ev);
