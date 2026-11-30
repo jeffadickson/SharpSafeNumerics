@@ -72,7 +72,7 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
         if (inexact && exponent + adjusted < min + p - 1) flags |= IeeeDecimalFlags.Underflow;
         return SpecialFast(new(negative, coeff, q), context, flags);
     }
-    private static bool TryCollapseSticky(int aExp, int aHigh, int bHigh, out int collapsedExp)
+    internal static bool TryCollapseSticky(int aExp, int aHigh, int bHigh, out int collapsedExp)
     {
         int cutoff = Math.Min(aExp, Math.Max(IeeeDecimalCodec<T>.MinExponent, aHigh - IeeeDecimalCodec<T>.Precision + 1) - 3);
         if (bHigh < cutoff)

@@ -431,11 +431,8 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
         int aHigh = a.Exponent + Digits(a.Coefficient) - 1;
         int bHigh = b.Exponent + Digits(b.Coefficient) - 1;
         if (bHigh > aHigh) { (a, b) = (b, a); (aHigh, bHigh) = (bHigh, aHigh); }
-        if (aHigh - bHigh > IeeeDecimalCodec<T>.Precision + 3)
-        {
-            int cutoff = Math.Min(a.Exponent, Math.Max(IeeeDecimalCodec<T>.MinExponent, aHigh - IeeeDecimalCodec<T>.Precision + 1) - 3);
-            return AlignAndAdd(false, a.Coefficient, a.Exponent, false, BigInteger.One, cutoff - 1, context);
-        }
+        if (TryCollapseSticky(a.Exponent, aHigh, bHigh, out int collapsedExp))
+            return AlignAndAdd(false, a.Coefficient, a.Exponent, false, BigInteger.One, collapsedExp, context);
         int exponent = Math.Min(a.Exponent, b.Exponent);
         BigInteger left = a.Coefficient * Pow(a.Exponent - exponent), right = b.Coefficient * Pow(b.Exponent - exponent);
         var sum = left * left + right * right;
