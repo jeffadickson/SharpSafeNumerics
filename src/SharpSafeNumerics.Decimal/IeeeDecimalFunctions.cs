@@ -149,9 +149,12 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
                 _ => m.Divide(m.LogDecimal(a), m.Log(m.Integer(10)))
             });
         }
-        int trigExtra = function is Function.Sin or Function.Cos or Function.Tan && a.Exponent > 0 ? a.Exponent : -1;
-        return Certified(a, context, (m, x) => Evaluate(m, x, function), extraDigits: trigExtra);
+        return Certified(a, context, (m, x) => Evaluate(m, x, function), extraDigits: InitialExtraDigits(a, function is Function.Sin or Function.Cos or Function.Tan));
     }
+    internal static int InitialExtraDigits(DecimalParts argument, bool trig = false) =>
+        trig && argument.Exponent > 0
+            ? argument.Exponent
+            : argument.Kind == DecimalKind.Finite && argument.Exponent < 0 ? Math.Min(-argument.Exponent, 128) : 0;
     private static IeeeDecimalResult<T> NearMinusOne(IeeeDecimalContext context)
     {
         var minusOne = new DecimalParts(true, 1, 0);
@@ -201,9 +204,7 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
     private const int MaximumCertifiedDigits = 131_072;
     private static IeeeDecimalResult<T> Certified(DecimalParts argument, IeeeDecimalContext context, Func<DecimalIntervalMath, DecimalIntervalMath.Interval, DecimalIntervalMath.Interval> evaluate, bool negativeResult = false, int extraDigits = -1)
     {
-        int extra = extraDigits >= 0
-            ? extraDigits
-            : argument.Kind == DecimalKind.Finite && argument.Exponent < 0 ? Math.Min(-argument.Exponent, 128) : 0;
+        int extra = extraDigits >= 0 ? extraDigits : InitialExtraDigits(argument);
         return Certified(context, m => evaluate(m, argument.Kind == DecimalKind.Finite ? m.Decimal(argument) : m.Zero), negativeResult, extra);
     }
     private static IeeeDecimalResult<T> Certified(IeeeDecimalContext context, Func<DecimalIntervalMath, DecimalIntervalMath.Interval> evaluate, bool negativeResult = false, int extraDigits = 0)
@@ -324,7 +325,7 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
             }
         }
         var magnitude = a with { Negative = false };
-        return Certified(context, m => { var z = m.Exp(m.Multiply(m.LogDecimal(magnitude), m.Decimal(b))); return negative ? m.Negate(z) : z; }, negative, b.Exponent < 0 ? Math.Min(-b.Exponent, 128) : 0);
+        return Certified(context, m => { var z = m.Exp(m.Multiply(m.LogDecimal(magnitude), m.Decimal(b))); return negative ? m.Negate(z) : z; }, negative, InitialExtraDigits(b));
     }
     internal static IeeeDecimalResult<T>? TryIntegerPowerFast(DecimalParts a, BigInteger n, bool negative, IeeeDecimalContext context)
     {

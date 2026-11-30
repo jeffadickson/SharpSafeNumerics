@@ -899,7 +899,61 @@ public sealed class IeeeDecimalMutationKillTests
         Assert.True(IeeeDecimal<Decimal64>.Dot([D64("0"), D64("1")], [D64("Infinity"), D64("1")]).Flags.HasFlag(IeeeDecimalFlags.Invalid));
         Assert.True(IeeeDecimal<Decimal64>.Dot([D64("Infinity"), D64("-Infinity")], [D64("1"), D64("1")]).Flags.HasFlag(IeeeDecimalFlags.Invalid));
     }
+
+    [Fact]
+    public void Pass9_Clear90GateKills()
+    {
+        var def = default(IeeeDecimalContext);
+        Span<char> fbuf = stackalloc char[128];
+        static string Fmt64(Decimal64 v, Span<char> buf)
+        {
+            var r = IeeeDecimal<Decimal64>.Format(v, buf);
+            Assert.True(r.IsSuccess);
+            return buf[..r.Value].ToString();
+        }
+        static void AssertPosZero(Decimal64 v) => Assert.True(IeeeDecimal<Decimal64>.IsZero(v).Value && !IeeeDecimal<Decimal64>.IsSignMinus(v).Value);
+        static void AssertNegZero(Decimal64 v) => Assert.True(IeeeDecimal<Decimal64>.IsZero(v).Value && IeeeDecimal<Decimal64>.IsSignMinus(v).Value);
+
+        // 1. InitialExtraDigits direct boundary tests
+        Assert.Equal(5, IeeeDecimal<Decimal64>.InitialExtraDigits(new DecimalParts(false, 1, 5), trig: true));
+        Assert.Equal(0, IeeeDecimal<Decimal64>.InitialExtraDigits(new DecimalParts(false, 1, 5), trig: false));
+        Assert.Equal(0, IeeeDecimal<Decimal64>.InitialExtraDigits(new DecimalParts(false, 1, 0), trig: true));
+        Assert.Equal(10, IeeeDecimal<Decimal64>.InitialExtraDigits(new DecimalParts(false, 1, -10), trig: false));
+        Assert.Equal(128, IeeeDecimal<Decimal64>.InitialExtraDigits(new DecimalParts(false, 1, -200), trig: false));
+        Assert.Equal(0, IeeeDecimal<Decimal64>.InitialExtraDigits(new DecimalParts(false, 0, -10, DecimalKind.Infinity), trig: false));
+
+        // 2. IeeeDecimalPiFunctions: |a| < 0.1 for CosPi & TanPi (L47), and fractional-representation integers (a.Exponent < 0) for L53-56
+        Assert.True(IeeeDecimal<Decimal64>.CosPi(D64("0.0001")).Value > D64("0.9999999"));
+        Assert.True(IeeeDecimal<Decimal64>.TanPi(D64("0.0001")).Value > D64("0.000314"));
+        AssertPosZero(IeeeDecimal<Decimal64>.SinPi(D64("1.0")).Value);
+        AssertNegZero(IeeeDecimal<Decimal64>.SinPi(D64("-1.0")).Value);
+        Assert.Equal(D64("-1"), IeeeDecimal<Decimal64>.CosPi(D64("1.0")).Value);
+        Assert.Equal(D64("1"), IeeeDecimal<Decimal64>.CosPi(D64("2.0")).Value);
+        AssertNegZero(IeeeDecimal<Decimal64>.TanPi(D64("1.0")).Value);
+        AssertPosZero(IeeeDecimal<Decimal64>.TanPi(D64("2.0")).Value);
+
+        // 3. IeeeDecimalFunctions: RootN exact Flags==None with remainder!=0 (L396) & negative n preferred (L388), Exp10M1(2) exact quantum (L117), TryIntegerPowerFast coeff=10 (L333), Certified range overflow/underflow (L244)
+        var rnExact = IeeeDecimal<Decimal64>.RootN(D64("100E+1"), 3);
+        Assert.Equal(IeeeDecimalFlags.None, rnExact.Flags);
+        Assert.Equal(D64("10"), rnExact.Value);
+        Assert.Equal("1E0", Fmt64(IeeeDecimal<Decimal64>.RootN(D64("1.000"), -3).Value, fbuf));
+        Assert.Equal("99E0", Fmt64(IeeeDecimal<Decimal64>.Exp10M1(D64("2")).Value, fbuf));
+        var pow10 = IeeeDecimal<Decimal64>.TryIntegerPowerFast(new DecimalParts(false, 10, 0), 3, false, def);
+        Assert.NotNull(pow10);
+        Assert.Equal(D64("1000"), pow10.Value.Value);
+        Assert.True(IeeeDecimal<Decimal128>.Exp(D128("20000")).Flags.HasFlag(IeeeDecimalFlags.Overflow));
+        Assert.True(IeeeDecimal<Decimal128>.Exp(D128("-20000")).Flags.HasFlag(IeeeDecimalFlags.Underflow));
+
+        // 4. IeeeDecimalArithmetic: Round & RoundWide exact power-of-10 adjusted boundaries (L208, L350) & Remainder precision+2 boundary (L420)
+        Assert.Equal(D128("10"), IeeeDecimal<Decimal128>.RoundWide(100, 10, 0, false, 0, def).Value);
+        Assert.Equal(D128("0.1"), IeeeDecimal<Decimal128>.RoundWide(10, 100, 0, false, 0, def).Value);
+        Assert.Equal(D64("10"), IeeeDecimal<Decimal64>.Round(100, 10, 0, false, 0, def).Value);
+        Assert.Equal(D64("0.1"), IeeeDecimal<Decimal64>.Round(10, 100, 0, false, 0, def).Value);
+        Assert.Equal(D32("1E-9"), IeeeDecimal<Decimal32>.Remainder(D32("1E-9"), D32("1")).Value);
+        Assert.Equal(D32("1E-10"), IeeeDecimal<Decimal32>.Remainder(D32("1E-10"), D32("1")).Value);
+    }
 }
+
 
 
 
