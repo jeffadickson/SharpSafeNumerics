@@ -2,7 +2,7 @@
 
 A .NET 11 / C# 15 numeric-safety library for bounded integer arithmetic, explicit recoverable errors, and engineering software with deterministic requirements.
 
-**Status:** RC-1 candidate under qualification; see [current evidence](docs/verification/2026-11-17-rc1.md). Embedded and safety-critical application qualification remains open.
+**Status:** RC-1 candidate under qualification; see [current evidence](docs/verification/2026-11-30-rc1.md). Embedded and safety-critical application qualification remains open.
 
 ## What is implemented
 
@@ -16,7 +16,7 @@ The project is organized as M1–M5; see [milestones](docs/MILESTONES.md). Numer
 - Optional C# 15 `union` adapter for ergonomic handling **that boxes value-type cases**; do not use it on no-allocation paths.
 - Dependency-free console conformance tests, Native AOT smoke project, GitHub Actions CI.
 - Declarative bounded-number attributes, generated arithmetic/default policies, exact conversions, span text and fixed-width endian codecs for all 12 built-in integer types.
-- Strict-scope diagnostics SSN1001–SSN1008 with documented static-analysis limits.
+- Strict-scope diagnostics SSN1001–SSN1011 with documented static-analysis limits.
 - Int32 batch addition with detected AVX-512 for batches of at least 256 lanes, SIMD256/SIMD128, scalar fallback, per-lane errors and validation before writes.
 - Owned Q32.32 fixed-point arithmetic with explicit rounding, Int128 intermediates and typed failures.
 - Zero-allocation normalized rationals (`Rational<T>` over `int`/`long`/`Int128`, concrete `Rational64` and `Rational128`, and `SafeRational` widening SIMD batches) with fail-closed defaults, Knuth/Boost GCD pre-reduction, stack-only 256-bit intermediates, span/UTF-8/endian/JSON codecs, and `SSN1006`/`SSN1008` analyzer + code-fix enforcement.

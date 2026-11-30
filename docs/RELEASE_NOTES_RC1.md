@@ -81,3 +81,21 @@ managed-x86 signaling-NaN fixture correction await final CI; this is not
 a declaration that the expanded candidate is ready to publish. See the
 [IEEE evidence report](verification/2026-11-18-ieee-decimal.md) for exact scopes,
 independent references, formal-model limits and final dispositions.
+
+## RC-1 mutation-hardening and feature checkpoint (2026-11-30)
+
+The candidate now covers all five shipping packages including zero-allocation
+normalized rationals (`Rational<T>`, `Rational64`, `Rational128`, `SafeRational`
+SIMD batches), `UInt256` `Decimal128` fast paths, `BoundedFixed` generation,
+expanded integer SIMD batches, `SSN1001`–`SSN1011`, and all five Dafny
+mathematical models verified in CI (`Core CI` run `46422589529`,
+`Platform Qualification` run `46408093152`).
+
+Local Release verification on `.NET 11.0.100` passed 2,222 xUnit tests,
+693,195 deterministic harness assertions, and the CsCheck/Hedgehog property
+suites (seeds `00000002OIk1` and `731921`). All four Stryker.NET 5.1.0 suites
+are now wired into `.github/workflows/mutation.yml` and passed the unchanged
+90% gate: Core 91.00% (AVX-512 host), Decimal 90.15%, Generator 92.19%, and
+Analyzers 92.76%. See [the 2026-11-30 RC-1 verification summary](verification/2026-11-30-rc1.md)
+for exact counts, CI run IDs, AVX-512 runner variance, and open items.
+
