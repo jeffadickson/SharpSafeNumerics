@@ -355,7 +355,7 @@ public sealed partial class BoundedIntegerGenerator : IIncrementalGenerator
     private enum TextOption : byte { InvariantDecimal, InvariantHexadecimal }
     private enum EndianOption : byte { LittleEndian, BigEndian }
 
-    private sealed class Options : IEquatable<Options>
+    internal sealed class Options : IEquatable<Options>
     {
         public string OverflowPolicy { get; set; } = nameof(OverflowOption.Reject);
         public string DefaultPolicy { get; set; } = nameof(DefaultOption.Invalid);
@@ -395,7 +395,7 @@ public sealed partial class BoundedIntegerGenerator : IIncrementalGenerator
         }
     }
 
-    private sealed class Storage(string type, int width, bool isSigned, bool isNative = false) : IEquatable<Storage>
+    internal sealed class Storage(string type, int width, bool isSigned, bool isNative = false) : IEquatable<Storage>
     {
         public string Type { get; } = type;
         public int Width { get; } = width;
@@ -423,7 +423,7 @@ public sealed partial class BoundedIntegerGenerator : IIncrementalGenerator
         }
     }
 
-    private sealed class DomainModel(string @namespace, string name, string hintName, bool isPublic, bool isReadOnly,
+    internal sealed class DomainModel(string @namespace, string name, string hintName, bool isPublic, bool isReadOnly,
         Storage storage, string minimum, string maximum, Options options, int binaryWidth) : IEquatable<DomainModel>
     {
         public string Namespace { get; } = @namespace;
@@ -470,7 +470,7 @@ public sealed partial class BoundedIntegerGenerator : IIncrementalGenerator
         }
     }
 
-    private sealed class GenerationResult(DomainModel? model, Diagnostic? diagnostic) : IEquatable<GenerationResult>
+    internal sealed class GenerationResult(DomainModel? model, Diagnostic? diagnostic) : IEquatable<GenerationResult>
     {
         public DomainModel? Model { get; } = model;
         public Diagnostic? Diagnostic { get; } = diagnostic;

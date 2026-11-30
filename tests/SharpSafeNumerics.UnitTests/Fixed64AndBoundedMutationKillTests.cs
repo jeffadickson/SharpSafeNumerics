@@ -238,4 +238,28 @@ public sealed class Fixed64AndBoundedMutationKillTests
         Assert.Equal(F(-8), v[1]);
         Assert.Equal(ArithmeticError.Overflow, e[2]);
     }
+
+    [Fact]
+    public void Fixed64_TryFormat_EmptyAndTiny_And_ExactHalfToEven()
+    {
+        Assert.False(F(0).TryFormat(Span<char>.Empty, out _));
+        Assert.False(F(-1).TryFormat(Span<char>.Empty, out _));
+        Assert.False(F(123).TryFormat(stackalloc char[2], out _));
+        Assert.False(Fixed64.FromRaw((1L << 32) + (1L << 31)).TryFormat(stackalloc char[2], out _));
+
+        // Exact half ULP in Q32.32 = 2^-33 = 0.000000000116415321826934814453125
+        // Parse & FromDecimal with 1*2^-33 (even=0 -> stays 0) and 3*2^-33 (odd=1 -> rounds to 2)
+        const string halfUlpStr = "0.000000000116415321826934814453125";
+        const string threeHalfUlpStr = "0.000000000349245965480804443359375";
+        Assert.Equal(0L, SafeFixed.Parse(halfUlpStr, FixedRounding.ToEven).Value.RawValue);
+        Assert.Equal(2L, SafeFixed.Parse(threeHalfUlpStr, FixedRounding.ToEven).Value.RawValue);
+        Assert.Equal(1L, SafeFixed.Parse(halfUlpStr, FixedRounding.AwayFromZero).Value.RawValue);
+        Assert.Equal(-1L, SafeFixed.Parse("-" + halfUlpStr, FixedRounding.Floor).Value.RawValue);
+
+        // FromDecimal ToEven & AwayFromZero with 0.5m * 2^-0 -> exact, and 0.1m / -0.1m
+        Assert.True(SafeFixed.FromDecimal(-0.1m, FixedRounding.ToEven).IsSuccess);
+        Assert.True(SafeFixed.FromDecimal(-0.1m, FixedRounding.AwayFromZero).IsSuccess);
+        Assert.True(SafeFixed.FromDecimal(-0.1m, FixedRounding.Ceiling).IsSuccess);
+        Assert.True(SafeFixed.FromDecimal(-0.1m, FixedRounding.ToZero).IsSuccess);
+    }
 }

@@ -294,6 +294,90 @@ public sealed class DecimalContractTests
             """, additional: reference));
     }
 
+    [Fact]
+    public async Task All_non_allocating_ieee_decimal_methods_do_not_warn_SSN1007()
+    {
+        var diagnostics = await Analyze("""
+            class Consumer
+            {
+                [StrictNumeric]
+                static void Strict(Decimal64 a, Decimal64 b, Span<char> chars, Span<byte> bytes)
+                {
+                    var r01 = IeeeDecimal<Decimal64>.Copy(a);
+                    var r02 = IeeeDecimal<Decimal64>.Negate(a);
+                    var r03 = IeeeDecimal<Decimal64>.Abs(a);
+                    var r04 = IeeeDecimal<Decimal64>.CopySign(a, b);
+                    var r05 = IeeeDecimal<Decimal64>.IsSignMinus(a);
+                    var r06 = IeeeDecimal<Decimal64>.Radix();
+                    var r07 = IeeeDecimal<Decimal64>.Format(a, chars);
+                    var r08 = IeeeDecimal<Decimal64>.FormatUtf8(a, bytes);
+                    var r09 = IeeeDecimal<Decimal64>.IsCanonical(a);
+                    var r10 = IeeeDecimal<Decimal64>.IsSignaling(a);
+                    var r11 = IeeeDecimal<Decimal64>.Class(a);
+                    var r12 = IeeeDecimal<Decimal64>.CompareQuiet(a, b);
+                    var r13 = IeeeDecimal<Decimal64>.CompareSignaling(a, b);
+                    var r14 = IeeeDecimal<Decimal64>.TotalOrder(a, b);
+                    var r15 = IeeeDecimal<Decimal64>.TotalOrderMag(a, b);
+                    var r16 = IeeeDecimal<Decimal64>.SameQuantum(a, b);
+                    var r17 = IeeeDecimal<Decimal64>.Quantum(a);
+                    var r18 = IeeeDecimal<Decimal64>.NextUp(a);
+                    var r19 = IeeeDecimal<Decimal64>.NextDown(a);
+                    var r20 = IeeeDecimal<Decimal64>.Quantize(a, b);
+                    var r21 = IeeeDecimal<Decimal64>.FromDecimal(1m);
+                    var r22 = IeeeDecimal<Decimal64>.ToDecimal(a);
+                    var r23 = IeeeDecimal<Decimal64>.RoundToIntegral(a);
+                    var r24 = IeeeDecimal<Decimal64>.RoundToIntegralExact(a);
+                    var r25 = IeeeDecimal<Decimal64>.EncodeBinaryBits(a);
+                    var r26 = IeeeDecimal<Decimal64>.EncodeDecimalBits(a);
+                    var r27 = IeeeDecimal<Decimal64>.DecodeBinaryBits(0UL);
+                    var r28 = IeeeDecimal<Decimal64>.DecodeDecimalBits(0UL);
+                    var r29 = IeeeDecimal<Decimal64>.GetPayloadBits(a);
+                    var r30 = IeeeDecimal<Decimal64>.CreateNaNBits(0UL);
+                    var r31 = IeeeDecimal<Decimal64>.SetPayload(a);
+                    var r32 = IeeeDecimal<Decimal64>.SetPayloadSignaling(a);
+                    var r33 = IeeeDecimal<Decimal64>.IsFinite(a);
+                    var r34 = IeeeDecimal<Decimal64>.IsInfinite(a);
+                    var r35 = IeeeDecimal<Decimal64>.IsNaN(a);
+                    var r36 = IeeeDecimal<Decimal64>.IsZero(a);
+                    var r37 = IeeeDecimal<Decimal64>.IsNormal(a);
+                    var r38 = IeeeDecimal<Decimal64>.IsSubnormal(a);
+                    var r39 = IeeeDecimal<Decimal64>.LogB(a);
+                    var r40 = IeeeDecimal<Decimal64>.QuietEqual(a, b);
+                    var r41 = IeeeDecimal<Decimal64>.SignalingEqual(a, b);
+                    var r42 = IeeeDecimal<Decimal64>.QuietNotEqual(a, b);
+                    var r43 = IeeeDecimal<Decimal64>.SignalingNotEqual(a, b);
+                    var r44 = IeeeDecimal<Decimal64>.QuietGreater(a, b);
+                    var r45 = IeeeDecimal<Decimal64>.SignalingGreater(a, b);
+                    var r46 = IeeeDecimal<Decimal64>.QuietGreaterEqual(a, b);
+                    var r47 = IeeeDecimal<Decimal64>.SignalingGreaterEqual(a, b);
+                    var r48 = IeeeDecimal<Decimal64>.QuietLess(a, b);
+                    var r49 = IeeeDecimal<Decimal64>.SignalingLess(a, b);
+                    var r50 = IeeeDecimal<Decimal64>.QuietLessEqual(a, b);
+                    var r51 = IeeeDecimal<Decimal64>.SignalingLessEqual(a, b);
+                    var r52 = IeeeDecimal<Decimal64>.QuietUnordered(a, b);
+                    var r53 = IeeeDecimal<Decimal64>.QuietNotGreater(a, b);
+                    var r54 = IeeeDecimal<Decimal64>.SignalingNotGreater(a, b);
+                    var r55 = IeeeDecimal<Decimal64>.QuietLessUnordered(a, b);
+                    var r56 = IeeeDecimal<Decimal64>.SignalingLessUnordered(a, b);
+                    var r57 = IeeeDecimal<Decimal64>.QuietNotLess(a, b);
+                    var r58 = IeeeDecimal<Decimal64>.SignalingNotLess(a, b);
+                    var r59 = IeeeDecimal<Decimal64>.QuietGreaterUnordered(a, b);
+                    var r60 = IeeeDecimal<Decimal64>.SignalingGreaterUnordered(a, b);
+                    var r61 = IeeeDecimal<Decimal64>.QuietOrdered(a, b);
+                    var r62 = IeeeDecimal<Decimal64>.Minimum(a, b);
+                    var r63 = IeeeDecimal<Decimal64>.Maximum(a, b);
+                    var r64 = IeeeDecimal<Decimal64>.MinimumNumber(a, b);
+                    var r65 = IeeeDecimal<Decimal64>.MaximumNumber(a, b);
+                    var r66 = IeeeDecimal<Decimal64>.MinimumMagnitude(a, b);
+                    var r67 = IeeeDecimal<Decimal64>.MaximumMagnitude(a, b);
+                    var r68 = IeeeDecimal<Decimal64>.MinimumMagnitudeNumber(a, b);
+                    var r69 = IeeeDecimal<Decimal64>.MaximumMagnitudeNumber(a, b);
+                }
+            }
+            """);
+        Assert.Empty(diagnostics);
+    }
+
     private static MetadataReference[] References() =>
         ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
         .Append(typeof(SafeInteger).Assembly.Location)

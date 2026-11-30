@@ -932,7 +932,7 @@ public sealed class BoundedFixedGenerator : IIncrementalGenerator
     private enum DefaultOption : byte { Invalid, ZeroValid }
     private enum EndianOption : byte { LittleEndian, BigEndian }
 
-    private sealed class FixedOptions : IEquatable<FixedOptions>
+    internal sealed class FixedOptions : IEquatable<FixedOptions>
     {
         public string OverflowPolicy { get; set; } = nameof(PolicyOption.Reject);
         public string DefaultPolicy { get; set; } = nameof(DefaultOption.Invalid);
@@ -966,7 +966,7 @@ public sealed class BoundedFixedGenerator : IIncrementalGenerator
         }
     }
 
-    private sealed class FixedDomainModel(string @namespace, string name, string hintName, bool isPublic, bool isReadOnly,
+    internal sealed class FixedDomainModel(string @namespace, string name, string hintName, bool isPublic, bool isReadOnly,
         int fractionalBits, long minimumRaw, long maximumRaw, FixedOptions options) : IEquatable<FixedDomainModel>
     {
         public string Namespace { get; } = @namespace;
@@ -1010,7 +1010,7 @@ public sealed class BoundedFixedGenerator : IIncrementalGenerator
         }
     }
 
-    private sealed class GenerationResult(FixedDomainModel? model, Diagnostic? diagnostic) : IEquatable<GenerationResult>
+    internal sealed class GenerationResult(FixedDomainModel? model, Diagnostic? diagnostic) : IEquatable<GenerationResult>
     {
         public FixedDomainModel? Model { get; } = model;
         public Diagnostic? Diagnostic { get; } = diagnostic;
