@@ -952,7 +952,84 @@ public sealed class IeeeDecimalMutationKillTests
         Assert.Equal(D32("1E-9"), IeeeDecimal<Decimal32>.Remainder(D32("1E-9"), D32("1")).Value);
         Assert.Equal(D32("1E-10"), IeeeDecimal<Decimal32>.Remainder(D32("1E-10"), D32("1")).Value);
     }
+
+    [Fact]
+    public void Pass10_Over90Kills()
+    {
+        var def = default(IeeeDecimalContext);
+        Span<char> fbuf = stackalloc char[64];
+        static string Fmt32(Decimal32 v, Span<char> buf)
+        {
+            var r = IeeeDecimal<Decimal32>.Format(v, buf);
+            Assert.True(r.IsSuccess);
+            return buf[..r.Value].ToString();
+        }
+
+        // 1. IeeeDecimalJsonConverter exact exception message content (4 kills: L29, L52, L88, L108)
+        var badCtx = new IeeeDecimalContext((IeeeDecimalRounding)99);
+        var aoe1 = Assert.Throws<ArgumentOutOfRangeException>(() => new IeeeDecimalJsonConverter<Decimal64>(badCtx));
+        Assert.Contains("Unsupported", aoe1.Message);
+        var aoe2 = Assert.Throws<ArgumentOutOfRangeException>(() => new IeeeDecimalJsonConverterFactory(badCtx));
+        Assert.Contains("Invalid", aoe2.Message);
+        var jOpts = new JsonSerializerOptions(); jOpts.Converters.Add(new IeeeDecimalJsonConverterFactory());
+        var je1 = Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Decimal64>("true", jOpts));
+        Assert.Contains("Expected", je1.Message);
+        var je2 = Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Decimal64>("\"bad\"", jOpts));
+        Assert.Contains("Invalid", je2.Message);
+
+        // 2. IeeeDecimalPredicates.LogB(1) == +0 (not -0) (1 kill: L110)
+        var logb1 = IeeeDecimal<Decimal64>.LogB(D64("1"));
+        Assert.True(IeeeDecimal<Decimal64>.IsZero(logb1.Value).Value && !IeeeDecimal<Decimal64>.IsSignMinus(logb1.Value).Value);
+
+        // 3. IeeeDecimalConversions: FromInteger(BigInteger.Zero) sign +0 (L20), ToDecimal(8E+28) Invalid (L184), ToDecimal(max.4) q++ -> q==0 succeeds (L221)
+        var bi0 = IeeeDecimal<Decimal64>.FromInteger(BigInteger.Zero);
+        Assert.True(IeeeDecimal<Decimal64>.IsZero(bi0.Value).Value && !IeeeDecimal<Decimal64>.IsSignMinus(bi0.Value).Value);
+        Assert.True(IeeeDecimal<Decimal128>.ToDecimal(D128("8E+28")).Flags.HasFlag(IeeeDecimalFlags.Invalid));
+        var tdQ0 = IeeeDecimal<Decimal128>.ToDecimal(D128("79228162514264337593543950335.4"));
+        Assert.True(tdQ0.IsSuccess && tdQ0.Value == decimal.MaxValue && tdQ0.Flags == IeeeDecimalFlags.Inexact);
+
+        // 4. IeeeDecimalCodec<Decimal32>.DecodeBinary / Encode payload == Pow10[6] (1000000) & non-zero coeff on Inf & payload on Finite (6 kills: L108, L177, L178, L179)
+        // Decimal32 BID QuietNaN combination bits = 31 << 26, payload = 1000000 (0xF4240)
+        UInt128 rawNanOver = ((UInt128)31u << 26) | 1_000_000u;
+        var decNanOver = IeeeDecimal<Decimal32>.DecodeBinary(rawNanOver);
+        Assert.True(decNanOver.IsSuccess && IeeeDecimal<Decimal32>.IsNaN(decNanOver.Value).Value);
+        Assert.Equal(BigInteger.Zero, IeeeDecimal<Decimal32>.GetPayload(decNanOver.Value).Value);
+
+        var encInf = IeeeDecimalCodec<Decimal32>.Encode(new DecimalParts(false, 123, 0, DecimalKind.Infinity));
+        Assert.True(IeeeDecimal<Decimal32>.IsInfinite(encInf).Value);
+        var encNanZero = IeeeDecimalCodec<Decimal32>.Encode(new DecimalParts(false, 0, 0, DecimalKind.QuietNaN, 0));
+        Assert.Equal(BigInteger.Zero, IeeeDecimal<Decimal32>.GetPayload(encNanZero).Value);
+        var encNanOver = IeeeDecimalCodec<Decimal32>.Encode(new DecimalParts(false, 0, 0, DecimalKind.QuietNaN, 1_000_000));
+        Assert.Equal(BigInteger.Zero, IeeeDecimal<Decimal32>.GetPayload(encNanOver).Value);
+        var encNanMax = IeeeDecimalCodec<Decimal32>.Encode(new DecimalParts(false, 0, 0, DecimalKind.QuietNaN, 999_999));
+        Assert.Equal(new BigInteger(999_999), IeeeDecimal<Decimal32>.GetPayload(encNanMax).Value);
+        var encFinPayload = IeeeDecimalCodec<Decimal32>.Encode(new DecimalParts(false, 5, 0, DecimalKind.Finite, 42));
+        Assert.Equal(D32("5"), encFinPayload);
+
+        // 5. IeeeDecimalRepresentation: SetPayload<int>(-1) == +0 (L226), Parse NaN999999 exact payload & -NaN1000000 fail (L326, L335, L341)
+        var spNegInt = IeeeDecimal<Decimal32>.SetPayload<int>(-1);
+        Assert.True(IeeeDecimal<Decimal32>.IsZero(spNegInt.Value).Value && !IeeeDecimal<Decimal32>.IsSignMinus(spNegInt.Value).Value);
+        var pNanMax = IeeeDecimal<Decimal32>.Parse("NaN999999");
+        Assert.True(pNanMax.IsSuccess && IeeeDecimal<Decimal32>.GetPayload(pNanMax.Value).Value == new BigInteger(999999));
+        Assert.False(IeeeDecimal<Decimal32>.Parse("-NaN1000000").IsSuccess);
+        Assert.False(IeeeDecimal<Decimal32>.Parse("NaN1000009").IsSuccess);
+
+        // 6. IeeeDecimalReductions.ScaledProd exact quantum (-Precision, L108)
+        var sp = IeeeDecimal<Decimal32>.ScaledProd([D32("2"), D32("5")]);
+        Assert.True(sp.IsSuccess);
+        Assert.Equal("1000000E-7", Fmt32(sp.Value.Fraction, fbuf));
+        Assert.Equal(2, sp.Value.Scale);
+
+        // 7. IeeeDecimalFunctions Certified negative subnormal (interval.Upper.Sign < 0 & tiny = true, L227-230)
+        var sinNegSub = IeeeDecimal<Decimal64>.Sin(D64("-1E-390"), def);
+        Assert.True(sinNegSub.IsSuccess && sinNegSub.Flags.HasFlag(IeeeDecimalFlags.Underflow | IeeeDecimalFlags.Inexact));
+        Assert.Equal(D64("-1E-390"), sinNegSub.Value);
+        var sinPosSub = IeeeDecimal<Decimal64>.Sin(D64("1E-390"), def);
+        Assert.True(sinPosSub.IsSuccess && sinPosSub.Flags.HasFlag(IeeeDecimalFlags.Underflow | IeeeDecimalFlags.Inexact));
+        Assert.Equal(D64("1E-390"), sinPosSub.Value);
+    }
 }
+
 
 
 
