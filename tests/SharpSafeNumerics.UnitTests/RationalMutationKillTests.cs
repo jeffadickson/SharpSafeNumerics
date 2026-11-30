@@ -647,6 +647,39 @@ public sealed class RationalMutationKillTests
         Assert.Equal(BatchArithmeticError.None, SafeRational.TryDivideBatch(oneL, oneR, oneV, oneE));
         Assert.Equal(ArithmeticError.Uninitialized, oneE[0]);
         Assert.Equal(default, oneV[0]);
+
+        // Rational.cs ToInt64 / ToFixed64 / ToDecimal exact boundary kills
+        Assert.Equal(long.MaxValue, R128(long.MaxValue, 1).ToInt64().Value);
+        Assert.Equal(long.MinValue, R128(long.MinValue, 1).ToInt64().Value);
+        Assert.Equal(Fixed64.FromRaw(long.MinValue), R64(int.MinValue, 1).ToFixed64().Value);
+        Assert.Equal(Fixed64.FromRaw((long)int.MaxValue << 32), R64(int.MaxValue, 1).ToFixed64().Value);
+        Assert.Equal(Fixed64.FromRaw(long.MaxValue), R64(long.MaxValue, 1L << 32).ToFixed64().Value);
+        Assert.True(R128(1, (Int128)1 << 28).ToDecimal(FixedRounding.Exact).IsSuccess);
+        Assert.Equal(decimal.MaxValue, R128(((Int128)1 << 96) - 1, 1).ToDecimal(FixedRounding.Exact).Value);
+        Assert.Equal(333333333.33333333333333333333m, R128(1_000_000_000, 3).ToDecimal(FixedRounding.ToZero).Value);
+
+        // SafeRational SameDenominator vectorWidthUsed and Clear() on invalid denominator
+        foreach (int cnt in new[] { 0, 1, 2, 3, 4, 6, 7 })
+        {
+            int[] a32s = new int[cnt]; int[] b32s = new int[cnt];
+            var v32s = new Rational<int>[cnt]; var e32s = new ArithmeticError[cnt];
+            Array.Fill(a32s, 1); Array.Fill(b32s, 2); Array.Fill(v32s, R32(9, 1));
+            int expW32 = cnt >= 4 ? (System.Runtime.Intrinsics.Vector256.IsHardwareAccelerated ? 256 : 128)
+                : cnt >= 2 ? (System.Runtime.Intrinsics.Vector128.IsHardwareAccelerated ? 128 : 0) : 0;
+            Assert.Equal(BatchArithmeticError.None, SafeRational.TrySameDenominatorBatchInt32Core(a32s, b32s, 5, v32s, e32s, false, out int w32));
+            Assert.Equal(expW32, w32);
+            Array.Fill(v32s, R32(9, 1));
+            Assert.Equal(BatchArithmeticError.None, SafeRational.TrySameDenominatorBatchInt32Core(a32s, b32s, 0, v32s, e32s, false, out _));
+            for (int k = 0; k < cnt; k++) Assert.Equal(default, v32s[k]);
+
+            long[] a64s = new long[cnt]; long[] b64s = new long[cnt];
+            var v64s = new Rational64[cnt]; var e64s = new ArithmeticError[cnt];
+            Array.Fill(a64s, 1L); Array.Fill(b64s, 2L); Array.Fill(v64s, R64(9, 1));
+            Assert.Equal(BatchArithmeticError.None, SafeRational.TrySameDenominatorBatchInt64Core(a64s, b64s, 5L, v64s, e64s, false));
+            Array.Fill(v64s, R64(9, 1));
+            Assert.Equal(BatchArithmeticError.None, SafeRational.TrySameDenominatorBatchInt64Core(a64s, b64s, 0L, v64s, e64s, false));
+            for (int k = 0; k < cnt; k++) Assert.Equal(default, v64s[k]);
+        }
     }
 
     private static T ParseStringNull<T>() where T : IParsable<T> => T.Parse(null!, null);

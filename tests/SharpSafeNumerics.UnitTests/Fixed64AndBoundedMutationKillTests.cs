@@ -261,5 +261,50 @@ public sealed class Fixed64AndBoundedMutationKillTests
         Assert.True(SafeFixed.FromDecimal(-0.1m, FixedRounding.AwayFromZero).IsSuccess);
         Assert.True(SafeFixed.FromDecimal(-0.1m, FixedRounding.Ceiling).IsSuccess);
         Assert.True(SafeFixed.FromDecimal(-0.1m, FixedRounding.ToZero).IsSuccess);
+
+        // Additional Fixed64 boundary kills: <, >, exact buffer lengths, 128-byte UTF-8, 0x80, exception messages, tiny ToInt64, sticky half, Abs, Clamp(min==max), large bits[2] decimal
+        Fixed64 f1a = F(1), f1b = F(1);
+        Assert.False(f1a < f1b);
+        Assert.False(f1a > f1b);
+        Span<char> c1 = stackalloc char[1];
+        Assert.True(F(0).TryFormat(c1, out int cw1) && cw1 == 1);
+        Span<char> c2 = stackalloc char[2];
+        Assert.True(F(-1).TryFormat(c2, out int cw2) && cw2 == 2);
+        Span<byte> b1 = stackalloc byte[1];
+        Assert.True(F(0).TryFormat(b1, out int bw1) && bw1 == 1);
+        byte[] exact128 = new byte[128];
+        Array.Fill(exact128, (byte)'0');
+        Assert.True(Fixed64.TryParse(exact128, out var z128) && z128 == F(0));
+        Assert.False(Fixed64.TryParse(new byte[] { 0x80 }, out _));
+
+        var fe1 = Assert.Throws<FormatException>(() => ParseSpanViaInterface<Fixed64>("bad"));
+        Assert.False(string.IsNullOrWhiteSpace(fe1.Message));
+        var fe2 = Assert.Throws<FormatException>(() => ParseUtf8ViaInterface<Fixed64>("bad"u8));
+        Assert.False(string.IsNullOrWhiteSpace(fe2.Message));
+        var opts = new JsonSerializerOptions(); opts.Converters.Add(new Fixed64JsonConverter());
+        var je1 = Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Fixed64>("true", opts));
+        Assert.False(string.IsNullOrWhiteSpace(je1.Message));
+        var je2 = Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Fixed64>("\"0.3\"", opts));
+        Assert.False(string.IsNullOrWhiteSpace(je2.Message));
+
+        // Tiny positive/negative ToInt64 across Floor/Ceiling/ToEven
+        Assert.Equal(0L, SafeFixed.ToInt64(Fixed64.FromRaw(1), FixedRounding.Floor).Value);
+        Assert.Equal(1L, SafeFixed.ToInt64(Fixed64.FromRaw(1), FixedRounding.Ceiling).Value);
+        Assert.Equal(-1L, SafeFixed.ToInt64(Fixed64.FromRaw(-1), FixedRounding.Floor).Value);
+        Assert.Equal(0L, SafeFixed.ToInt64(Fixed64.FromRaw(-1), FixedRounding.Ceiling).Value);
+        Assert.Equal(0L, SafeFixed.ToInt64(Fixed64.FromRaw(1), FixedRounding.ToEven).Value);
+        Assert.Equal(0L, SafeFixed.ToInt64(Fixed64.FromRaw(1L << 31), FixedRounding.ToEven).Value);
+
+        // Parse overflow with intPart == 2^31 and sticky digit on exact half
+        Assert.Equal(ArithmeticError.Overflow, SafeFixed.Parse("2147483648.5", FixedRounding.ToZero).Error);
+        const string stickyHalf = "0.000000000116415321826934814453125000001";
+        Assert.Equal(1L, SafeFixed.Parse(stickyHalf, FixedRounding.ToEven).Value.RawValue);
+
+        // Abs positive/zero, Clamp min == max, FromDecimal with non-zero bits[2]
+        Assert.Equal(F(5), SafeFixed.Abs(F(5)).Value);
+        Assert.Equal(F(0), SafeFixed.Abs(F(0)).Value);
+        Assert.Equal(F(3), SafeFixed.Clamp(F(3), F(3), F(3)).Value);
+        Assert.Equal(ArithmeticError.Overflow, SafeFixed.FromDecimal(decimal.MaxValue, FixedRounding.ToEven).Error);
+        Assert.True(SafeFixed.FromDecimal(123456.7890123456789012345678m, FixedRounding.ToEven).IsSuccess);
     }
 }

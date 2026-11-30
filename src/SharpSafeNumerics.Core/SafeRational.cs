@@ -704,7 +704,7 @@ public static class SafeRational
         return BatchArithmeticError.None;
     }
 
-    private static BatchArithmeticError TrySameDenominatorBatchInt32Core(
+    internal static BatchArithmeticError TrySameDenominatorBatchInt32Core(
         ReadOnlySpan<int> leftNumerators, ReadOnlySpan<int> rightNumerators, int denominator,
         Span<Rational<int>> values, Span<ArithmeticError> errors, bool subtract, out int vectorWidthUsed)
     {
@@ -764,7 +764,7 @@ public static class SafeRational
         return BatchArithmeticError.None;
     }
 
-    private static BatchArithmeticError TrySameDenominatorBatchInt64Core(
+    internal static BatchArithmeticError TrySameDenominatorBatchInt64Core(
         ReadOnlySpan<long> leftNumerators, ReadOnlySpan<long> rightNumerators, long denominator,
         Span<Rational64> values, Span<ArithmeticError> errors, bool subtract)
     {

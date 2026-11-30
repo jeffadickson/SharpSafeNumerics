@@ -356,11 +356,68 @@ public sealed class GeneratorMutationKillTests
         Assert.Contains("long.MaxValue", extText);
 
         var (_, badWrap) = GenerateFixed("using SharpSafeNumerics;\n[BoundedFixed(16, 0, 100, OverflowPolicy = ArithmeticPolicy.Reject, WrapWithinDomain = true)] partial struct F;");
-        Assert.Equal("SSNF006", Assert.Single(badWrap.Diagnostics).Id);
+        var badWrapDiag = Assert.Single(badWrap.Diagnostics);
+        Assert.Equal("SSNF006", badWrapDiag.Id);
+        Assert.Contains("WrapWithinDomain", badWrapDiag.GetMessage());
         var (_, badUnit1) = GenerateFixed("using SharpSafeNumerics;\n[BoundedFixed(16, 0, 100, Unit = \"  \")] partial struct F;");
         Assert.Equal("SSNF006", Assert.Single(badUnit1.Diagnostics).Id);
         var (_, badUnit2) = GenerateFixed("using SharpSafeNumerics;\n[BoundedFixed(16, 0, 100, Unit = \"a\\tb\")] partial struct F;");
         Assert.Equal("SSNF006", Assert.Single(badUnit2.Diagnostics).Id);
+
+        // Exact boundaries: fractionalBits == 1, fractionalBits == 62, min == max, max == 0 with ZeroValid
+        const string boundaryFixed = """
+            using SharpSafeNumerics;
+            [BoundedFixed(1, 5, 5, GenerateJsonConverter = true)]
+            public readonly partial struct MinFracSingleVal;
+
+            [BoundedFixed(62, -10, 0, DefaultPolicy = DefaultValuePolicy.ZeroValid)]
+            internal partial struct MaxFracZeroMax;
+            """;
+        var (bOut, bRes) = GenerateFixed(boundaryFixed);
+        Assert.Empty(bRes.Diagnostics);
+        AssertCompiles(bOut);
+        string tPubRo = bRes.GeneratedTrees.Single(t => t.ToString().Contains("struct MinFracSingleVal")).ToString();
+        Assert.Contains("public readonly partial struct MinFracSingleVal", tPubRo);
+        Assert.Contains("__ssnValid = true;", tPubRo);
+        Assert.Contains("public bool IsValid => __ssnValid;", tPubRo);
+        Assert.Contains("JsonConverter(typeof(global::MinFracSingleVal.__ssnJsonConverter))", tPubRo);
+
+        string tIntMut = bRes.GeneratedTrees.Single(t => t.ToString().Contains("struct MaxFracZeroMax")).ToString();
+        Assert.Contains("internal partial struct MaxFracZeroMax", tIntMut);
+        Assert.Contains("public readonly bool IsValid => true;", tIntMut);
+        Assert.DoesNotContain("__ssnValid", tIntMut);
+        Assert.DoesNotContain("__ssnJsonConverter", tIntMut);
+
+        // BoundedInteger rendering text assertions (access, readonly, ZeroValid, JsonConverter, signed vs unsigned WrapWithinDomain)
+        const string intRenderCheck = """
+            using SharpSafeNumerics;
+            [BoundedInteger(typeof(int), "10", "20", OverflowPolicy = ArithmeticPolicy.Wrap, WrapWithinDomain = true, GenerateJsonConverter = true)]
+            public readonly partial struct PubRoWrapSigned;
+
+            [BoundedInteger(typeof(uint), "10", "20", OverflowPolicy = ArithmeticPolicy.Wrap, WrapWithinDomain = true)]
+            internal partial struct IntMutWrapUnsigned;
+
+            [BoundedInteger(typeof(byte), "0", "20", DefaultPolicy = DefaultValuePolicy.ZeroValid)]
+            public readonly partial struct ZeroValidByteNoJson;
+            """;
+        var (irOut, irRes) = GenerateInt(intRenderCheck);
+        Assert.Empty(irRes.Diagnostics);
+        AssertCompiles(irOut);
+        string sSigned = irRes.GeneratedTrees.Single(t => t.ToString().Contains("struct PubRoWrapSigned")).ToString();
+        Assert.Contains("public readonly partial struct PubRoWrapSigned", sSigned);
+        Assert.Contains("JsonConverter(typeof(global::PubRoWrapSigned.__ssnJsonConverter))", sSigned);
+        Assert.Contains("finalOrd ^", sSigned);
+        Assert.Contains("__ssnValid", sSigned);
+
+        string sUnsigned = irRes.GeneratedTrees.Single(t => t.ToString().Contains("struct IntMutWrapUnsigned")).ToString();
+        Assert.Contains("internal partial struct IntMutWrapUnsigned", sUnsigned);
+        Assert.Contains("public readonly bool IsValid", sUnsigned);
+        Assert.DoesNotContain("__ssnJsonConverter", sUnsigned);
+        Assert.DoesNotContain("finalOrd ^", sUnsigned);
+
+        string sZv = irRes.GeneratedTrees.Single(t => t.ToString().Contains("struct ZeroValidByteNoJson")).ToString();
+        Assert.Contains("public byte Value => __ssnValue;", sZv);
+        Assert.DoesNotContain("__ssnValid", sZv);
     }
 
     [Theory]
