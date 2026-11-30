@@ -1027,6 +1027,19 @@ public sealed class IeeeDecimalMutationKillTests
         var sinPosSub = IeeeDecimal<Decimal64>.Sin(D64("1E-390"), def);
         Assert.True(sinPosSub.IsSuccess && sinPosSub.Flags.HasFlag(IeeeDecimalFlags.Underflow | IeeeDecimalFlags.Inexact));
         Assert.Equal(D64("1E-390"), sinPosSub.Value);
+
+        // 8. Final guaranteed kills (IeeeDecimalContracts L50, IeeeDecimalPiFunctions L47, DecimalIntervalMath L111, IeeeDecimalCodec negative payload)
+        var ioeRes = Assert.Throws<InvalidOperationException>(() => _ = default(IeeeDecimalResult<Decimal64>).Value);
+        Assert.Contains("IEEE", ioeRes.Message);
+        var sinSmall = IeeeDecimal<Decimal64>.SinPi(D64("0.0001")).Value;
+        Assert.True(sinSmall > D64("0.000314") && sinSmall < D64("0.000315"));
+        var tanSmall = IeeeDecimal<Decimal64>.TanPi(D64("0.0001")).Value;
+        Assert.True(tanSmall > D64("0.000314") && tanSmall < D64("0.000315"));
+        var ivm = new DecimalIntervalMath(40);
+        Assert.Throws<IntervalRefinementRequiredException>(() => ivm.LogDecimal(new DecimalParts(true, 1, 0)));
+        Assert.Throws<IntervalRefinementRequiredException>(() => ivm.LogDecimal(new DecimalParts(false, 0, 0)));
+        var encNegPayload = IeeeDecimalCodec<Decimal32>.Encode(new DecimalParts(false, 0, 0, DecimalKind.QuietNaN, -5));
+        Assert.Equal(BigInteger.Zero, IeeeDecimal<Decimal32>.GetPayload(encNegPayload).Value);
     }
 }
 
