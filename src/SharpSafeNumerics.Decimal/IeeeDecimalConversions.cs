@@ -200,14 +200,6 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
                 coeff = part.Coefficient;
                 inexact = false;
             }
-            else if (shift > 35)
-            {
-                coeff = 0;
-                inexact = true;
-                bool up = (context.Rounding == IeeeDecimalRounding.TowardPositive && !part.Negative)
-                    || (context.Rounding == IeeeDecimalRounding.TowardNegative && part.Negative);
-                if (up) coeff = 1;
-            }
             else
             {
                 UInt128 divisor = DecimalUInt128Math.Pow10[shift];

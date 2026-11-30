@@ -718,5 +718,66 @@ public sealed class IeeeDecimalMutationKillTests
         var je2 = Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Decimal64>("\"bad\"", jOpts));
         Assert.False(string.IsNullOrWhiteSpace(je2.Message));
     }
+
+    [Fact]
+    public void Pass7_DirectInternal_TryIntegerPowerFast_And_AlignAndAdd_Kills()
+    {
+        var def = default(IeeeDecimalContext);
+        var toNeg = new IeeeDecimalContext(IeeeDecimalRounding.TowardNegative);
+        var toPos = new IeeeDecimalContext(IeeeDecimalRounding.TowardPositive);
+
+        // TryIntegerPowerFast direct tests (kills ~24 mutants that previously fell back to Certified)
+        // 1. Trailing-zero stripping (200^3 = 8000000) & exact 2^128 vs 2^129 -> null
+        var p200 = IeeeDecimal<Decimal64>.TryIntegerPowerFast(new DecimalParts(false, 200, 0), 3, false, def);
+        Assert.NotNull(p200);
+        Assert.Equal(D64("8000000"), p200.Value.Value);
+
+        var p128 = IeeeDecimal<Decimal64>.TryIntegerPowerFast(new DecimalParts(false, 2, 0), 128, false, def);
+        Assert.NotNull(p128);
+        Assert.True(p128.Value.IsSuccess);
+        var pNeg128 = IeeeDecimal<Decimal64>.TryIntegerPowerFast(new DecimalParts(false, 2, 0), -128, false, def);
+        Assert.NotNull(pNeg128);
+        Assert.True(pNeg128.Value.IsSuccess);
+        Assert.Null(IeeeDecimal<Decimal64>.TryIntegerPowerFast(new DecimalParts(false, 2, 0), 129, false, def));
+        Assert.Null(IeeeDecimal<Decimal64>.TryIntegerPowerFast(new DecimalParts(false, 2, 0), -129, false, def));
+
+        // 2. All 4 overflow/underflow fast bounds with coeff != 1 (coeff = 2 -> does NOT return early at coeff.IsOne!)
+        // Positive n overflow: (2 * 10^1)^500 -> aHigh = 1, aHigh * 500 = 500 > maxLimit (369 + 16 + 1 = 386)
+        var ovPos = IeeeDecimal<Decimal64>.TryIntegerPowerFast(new DecimalParts(false, 2, 1), 500, false, def);
+        Assert.NotNull(ovPos);
+        Assert.True(ovPos.Value.Flags.HasFlag(IeeeDecimalFlags.Overflow));
+        // Positive n underflow: (2 * 10^-2)^500 -> aHigh = -2, (aHigh + 1) * 500 = -500 < minLimit (-398 - 2 = -400)
+        var unPos = IeeeDecimal<Decimal64>.TryIntegerPowerFast(new DecimalParts(false, 2, -2), 500, false, def);
+        Assert.NotNull(unPos);
+        Assert.True(unPos.Value.Flags.HasFlag(IeeeDecimalFlags.Underflow));
+        // Negative n overflow: (2 * 10^-2)^-500 -> -(aHigh + 1) * 500 = 500 > maxLimit
+        var ovNeg = IeeeDecimal<Decimal64>.TryIntegerPowerFast(new DecimalParts(false, 2, -2), -500, false, def);
+        Assert.NotNull(ovNeg);
+        Assert.True(ovNeg.Value.Flags.HasFlag(IeeeDecimalFlags.Overflow));
+        // Negative n underflow: (2 * 10^1)^-500 -> -aHigh * 500 = -500 < minLimit
+        var unNeg = IeeeDecimal<Decimal64>.TryIntegerPowerFast(new DecimalParts(false, 2, 1), -500, false, def);
+        Assert.NotNull(unNeg);
+        Assert.True(unNeg.Value.Flags.HasFlag(IeeeDecimalFlags.Underflow));
+
+        // 3. BigInteger AlignAndAdd direct tests (kills ~25 mutants in AlignAndAdd)
+        var zzPos = IeeeDecimal<Decimal64>.AlignAndAdd(false, 0, 5, true, 0, -2, def);
+        Assert.True(IeeeDecimal<Decimal64>.IsZero(zzPos.Value).Value && !IeeeDecimal<Decimal64>.IsSignMinus(zzPos.Value).Value);
+        var zzNeg = IeeeDecimal<Decimal64>.AlignAndAdd(false, 0, 5, true, 0, -2, toNeg);
+        Assert.True(IeeeDecimal<Decimal64>.IsZero(zzNeg.Value).Value && IeeeDecimal<Decimal64>.IsSignMinus(zzNeg.Value).Value);
+        var zzBothNeg = IeeeDecimal<Decimal64>.AlignAndAdd(true, 0, 5, true, 0, -2, def);
+        Assert.True(IeeeDecimal<Decimal64>.IsZero(zzBothNeg.Value).Value && IeeeDecimal<Decimal64>.IsSignMinus(zzBothNeg.Value).Value);
+
+        Assert.Equal(D64("-5"), IeeeDecimal<Decimal64>.AlignAndAdd(false, 0, -3, true, 5, 0, def).Value);
+        Assert.Equal(D64("-5"), IeeeDecimal<Decimal64>.AlignAndAdd(true, 5, 0, false, 0, -3, def).Value);
+        // bHigh > aHigh swap + sticky collapse + negative aCoeff + exact cancellation
+        var bSwap = IeeeDecimal<Decimal64>.AlignAndAdd(false, 1, 0, false, 1, 40, toPos);
+        Assert.Equal(D64("1.000000000000001E+40"), bSwap.Value);
+        Assert.Equal(D64("-2"), IeeeDecimal<Decimal64>.AlignAndAdd(true, 5, 0, false, 3, 0, def).Value);
+        var cancelNeg = IeeeDecimal<Decimal64>.AlignAndAdd(true, 5, 0, false, 5, 0, toNeg);
+        Assert.True(IeeeDecimal<Decimal64>.IsZero(cancelNeg.Value).Value && IeeeDecimal<Decimal64>.IsSignMinus(cancelNeg.Value).Value);
+        var cancelPos = IeeeDecimal<Decimal64>.AlignAndAdd(true, 5, 0, false, 5, 0, def);
+        Assert.True(IeeeDecimal<Decimal64>.IsZero(cancelPos.Value).Value && !IeeeDecimal<Decimal64>.IsSignMinus(cancelPos.Value).Value);
+    }
 }
+
 

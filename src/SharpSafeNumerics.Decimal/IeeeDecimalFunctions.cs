@@ -326,7 +326,7 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
         var magnitude = a with { Negative = false };
         return Certified(context, m => { var z = m.Exp(m.Multiply(m.LogDecimal(magnitude), m.Decimal(b))); return negative ? m.Negate(z) : z; }, negative, b.Exponent < 0 ? Math.Min(-b.Exponent, 128) : 0);
     }
-    private static IeeeDecimalResult<T>? TryIntegerPowerFast(DecimalParts a, BigInteger n, bool negative, IeeeDecimalContext context)
+    internal static IeeeDecimalResult<T>? TryIntegerPowerFast(DecimalParts a, BigInteger n, bool negative, IeeeDecimalContext context)
     {
         BigInteger coeff = a.Coefficient;
         int strippedExp = a.Exponent;

@@ -46,6 +46,43 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
             _ => false
         };
     }
+    private static IeeeDecimalResult<T> FinishRounded(UInt128 coeff, int q, int exponent, int adjusted, bool negative, bool inexact, bool roundUp, int preferredExponent, IeeeDecimalContext context)
+    {
+        int p = IeeeDecimalCodec<T>.Precision, min = IeeeDecimalCodec<T>.MinExponent, max = IeeeDecimalCodec<T>.MaxExponent;
+        if (roundUp) coeff++;
+        if (coeff >= DecimalUInt128Math.Pow10[p]) { coeff /= 10; q++; }
+        if (!inexact)
+        {
+            int maxPreferred = Math.Min(preferredExponent, max);
+            while (q < maxPreferred && coeff % 10 == 0) { coeff /= 10; q++; }
+        }
+        // Above the maximum quantum the coefficient still has p digits: initial
+        // normal rounding fills precision, carry normalization preserves it, and
+        // exact trailing-zero coarsening is capped at max. No exponent clamping
+        // can rescue such a value without losing significant digits.
+        if (q > max)
+        {
+            bool infinity = context.Rounding is IeeeDecimalRounding.ToNearestEven or IeeeDecimalRounding.ToNearestAway
+                || context.Rounding == IeeeDecimalRounding.TowardPositive && !negative
+                || context.Rounding == IeeeDecimalRounding.TowardNegative && negative;
+            return SpecialFast(infinity ? new(negative, 0, 0, DecimalKind.Infinity) : new(negative, DecimalUInt128Math.Pow10[p] - 1, max), context, IeeeDecimalFlags.Overflow | IeeeDecimalFlags.Inexact);
+        }
+        var flags = inexact ? IeeeDecimalFlags.Inexact : 0; // IEEE 754-2019 section 7.5 requires decimal tininess before rounding;
+        // default underflow status additionally requires an inexact rounded result.
+        if (inexact && exponent + adjusted < min + p - 1) flags |= IeeeDecimalFlags.Underflow;
+        return SpecialFast(new(negative, coeff, q), context, flags);
+    }
+    private static bool TryCollapseSticky(int aExp, int aHigh, int bHigh, out int collapsedExp)
+    {
+        int cutoff = Math.Min(aExp, Math.Max(IeeeDecimalCodec<T>.MinExponent, aHigh - IeeeDecimalCodec<T>.Precision + 1) - 3);
+        if (bHigh < cutoff)
+        {
+            collapsedExp = cutoff - 1;
+            return true;
+        }
+        collapsedExp = 0;
+        return false;
+    }
     internal static IeeeDecimalResult<T> RoundFast(UInt128 n, UInt128 d, int exponent, bool negative, int preferredExponent, IeeeDecimalContext context)
     {
         int p = IeeeDecimalCodec<T>.Precision, min = IeeeDecimalCodec<T>.MinExponent, max = IeeeDecimalCodec<T>.MaxExponent;
@@ -91,25 +128,9 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
                 roundUp = IncrementFast(coeff, rem, dd, negative, context.Rounding);
             }
         }
-        if (roundUp) coeff++;
-        if (coeff >= DecimalUInt128Math.Pow10[p]) { coeff /= 10; q++; }
-        if (!inexact)
-        {
-            int maxPreferred = Math.Min(preferredExponent, max);
-            while (q < maxPreferred && coeff % 10 == 0) { coeff /= 10; q++; }
-        }
-        if (q > max)
-        {
-            bool infinity = context.Rounding is IeeeDecimalRounding.ToNearestEven or IeeeDecimalRounding.ToNearestAway
-                || context.Rounding == IeeeDecimalRounding.TowardPositive && !negative
-                || context.Rounding == IeeeDecimalRounding.TowardNegative && negative;
-            return SpecialFast(infinity ? new(negative, 0, 0, DecimalKind.Infinity) : new(negative, DecimalUInt128Math.Pow10[p] - 1, max), context, IeeeDecimalFlags.Overflow | IeeeDecimalFlags.Inexact);
-        }
-        var flags = inexact ? IeeeDecimalFlags.Inexact : 0;
-        if (inexact && exponent + adjusted < min + p - 1) flags |= IeeeDecimalFlags.Underflow;
-        return SpecialFast(new(negative, coeff, q), context, flags);
+        return FinishRounded(coeff, q, exponent, adjusted, negative, inexact, roundUp, preferredExponent, context);
     }
-    private static IeeeDecimalResult<T> AlignAndAddFast(bool aNeg, UInt128 aCoeff, int aExp, bool bNeg, UInt128 bCoeff, int bExp, IeeeDecimalContext c)
+    internal static IeeeDecimalResult<T> AlignAndAddFast(bool aNeg, UInt128 aCoeff, int aExp, bool bNeg, UInt128 bCoeff, int bExp, IeeeDecimalContext c)
     {
         int minExp = Math.Min(aExp, bExp);
         if (aCoeff == 0 && bCoeff == 0)
@@ -118,14 +139,7 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
             return RoundFast(0, 1, minExp, zeroNeg, minExp, c);
         }
         if (aCoeff == 0 || bCoeff == 0)
-        {
-            bool nzNeg = aCoeff == 0 ? bNeg : aNeg;
-            UInt128 nzCoeff = aCoeff == 0 ? bCoeff : aCoeff;
-            int nzExp = aCoeff == 0 ? bExp : aExp;
-            int shift = Math.Min(nzExp - minExp, Math.Max(0, IeeeDecimalCodec<T>.Precision - DecimalUInt128Math.Digits(nzCoeff)));
-            if (shift > 0) { nzCoeff *= DecimalUInt128Math.Pow10[shift]; nzExp -= shift; }
-            return RoundFast(nzCoeff, 1, nzExp, nzNeg, minExp, c);
-        }
+            return aCoeff == 0 ? RoundFast(bCoeff, 1, bExp, bNeg, minExp, c) : RoundFast(aCoeff, 1, aExp, aNeg, minExp, c);
         int aDigits = DecimalUInt128Math.Digits(aCoeff);
         int bDigits = DecimalUInt128Math.Digits(bCoeff);
         int aHigh = aExp + aDigits - 1;
@@ -138,11 +152,10 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
             (aDigits, bDigits) = (bDigits, aDigits);
             (aHigh, bHigh) = (bHigh, aHigh);
         }
-        int cutoff = Math.Min(aExp, Math.Max(IeeeDecimalCodec<T>.MinExponent, aHigh - IeeeDecimalCodec<T>.Precision + 1) - 3);
-        if (bHigh < cutoff)
+        if (TryCollapseSticky(aExp, aHigh, bHigh, out int collapsedExp))
         {
             bCoeff = 1;
-            bExp = cutoff - 1;
+            bExp = collapsedExp;
             bDigits = 1;
         }
         int e = Math.Min(aExp, bExp);
@@ -186,19 +199,6 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
     }
     internal static IeeeDecimalResult<T> RoundWide(UInt256 n, UInt256 d, int exponent, bool negative, int preferredExponent, IeeeDecimalContext context)
     {
-        if (n.FitsUInt128 && d.FitsUInt128)
-        {
-            int nD = DecimalUInt128Math.Digits(n.Low128), dD = DecimalUInt128Math.Digits(d.Low128);
-            if (nD <= 37 && dD <= 37)
-            {
-                int adj = nD - dD;
-                if (adj >= 0 ? n.Low128 < d.Low128 * DecimalUInt128Math.Pow10[adj] : n.Low128 * DecimalUInt128Math.Pow10[-adj] < d.Low128) adj--;
-                int q0 = Math.Max(IeeeDecimalCodec<T>.MinExponent, exponent + adj - IeeeDecimalCodec<T>.Precision + 1);
-                int s0 = exponent - q0;
-                if ((s0 >= 0 && nD + s0 <= 38) || (s0 < 0 && (exponent + adj < IeeeDecimalCodec<T>.MinExponent - 1 || dD - s0 <= 38)))
-                    return RoundFast(n.Low128, d.Low128, exponent, negative, preferredExponent, context);
-            }
-        }
         int p = IeeeDecimalCodec<T>.Precision, min = IeeeDecimalCodec<T>.MinExponent, max = IeeeDecimalCodec<T>.MaxExponent;
         if (n.IsZero) return SpecialFast(new(negative, 0, Math.Clamp(preferredExponent, min, max)), context);
         int nDigits = UInt256.Digits(n), dDigits = UInt256.Digits(d);
@@ -244,25 +244,9 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
                 roundUp = IncrementWide(coeffWide, rem, dd, negative, context.Rounding);
             }
         }
-        if (roundUp) coeff++;
-        if (coeff >= DecimalUInt128Math.Pow10[p]) { coeff /= 10; q++; }
-        if (!inexact)
-        {
-            int maxPreferred = Math.Min(preferredExponent, max);
-            while (q < maxPreferred && coeff % 10 == 0) { coeff /= 10; q++; }
-        }
-        if (q > max)
-        {
-            bool infinity = context.Rounding is IeeeDecimalRounding.ToNearestEven or IeeeDecimalRounding.ToNearestAway
-                || context.Rounding == IeeeDecimalRounding.TowardPositive && !negative
-                || context.Rounding == IeeeDecimalRounding.TowardNegative && negative;
-            return SpecialFast(infinity ? new(negative, 0, 0, DecimalKind.Infinity) : new(negative, DecimalUInt128Math.Pow10[p] - 1, max), context, IeeeDecimalFlags.Overflow | IeeeDecimalFlags.Inexact);
-        }
-        var flags = inexact ? IeeeDecimalFlags.Inexact : 0;
-        if (inexact && exponent + adjusted < min + p - 1) flags |= IeeeDecimalFlags.Underflow;
-        return SpecialFast(new(negative, coeff, q), context, flags);
+        return FinishRounded(coeff, q, exponent, adjusted, negative, inexact, roundUp, preferredExponent, context);
     }
-    private static IeeeDecimalResult<T> AlignAndAddWide(bool aNeg, UInt256 aCoeff, int aExp, bool bNeg, UInt256 bCoeff, int bExp, IeeeDecimalContext c)
+    internal static IeeeDecimalResult<T> AlignAndAddWide(bool aNeg, UInt256 aCoeff, int aExp, bool bNeg, UInt256 bCoeff, int bExp, IeeeDecimalContext c)
     {
         int minExp = Math.Min(aExp, bExp);
         if (aCoeff.IsZero && bCoeff.IsZero)
@@ -271,14 +255,7 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
             return RoundFast(0, 1, minExp, zeroNeg, minExp, c);
         }
         if (aCoeff.IsZero || bCoeff.IsZero)
-        {
-            bool nzNeg = aCoeff.IsZero ? bNeg : aNeg;
-            UInt256 nzCoeff = aCoeff.IsZero ? bCoeff : aCoeff;
-            int nzExp = aCoeff.IsZero ? bExp : aExp;
-            int shift = Math.Min(nzExp - minExp, Math.Max(0, IeeeDecimalCodec<T>.Precision - UInt256.Digits(nzCoeff)));
-            if (shift > 0) { nzCoeff = UInt256.Multiply(nzCoeff, UInt256.Pow10[shift]); nzExp -= shift; }
-            return RoundWide(nzCoeff, UInt256.One, nzExp, nzNeg, minExp, c);
-        }
+            return aCoeff.IsZero ? RoundWide(bCoeff, UInt256.One, bExp, bNeg, minExp, c) : RoundWide(aCoeff, UInt256.One, aExp, aNeg, minExp, c);
         int aDigits = UInt256.Digits(aCoeff);
         int bDigits = UInt256.Digits(bCoeff);
         int aHigh = aExp + aDigits - 1;
@@ -291,11 +268,10 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
             (aDigits, bDigits) = (bDigits, aDigits);
             (aHigh, bHigh) = (bHigh, aHigh);
         }
-        int cutoff = Math.Min(aExp, Math.Max(IeeeDecimalCodec<T>.MinExponent, aHigh - IeeeDecimalCodec<T>.Precision + 1) - 3);
-        if (bHigh < cutoff)
+        if (TryCollapseSticky(aExp, aHigh, bHigh, out int collapsedExp))
         {
             bCoeff = UInt256.One;
-            bExp = cutoff - 1;
+            bExp = collapsedExp;
             bDigits = 1;
         }
         int e = Math.Min(aExp, bExp);
@@ -336,17 +312,9 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
         var p = NaN(a) ? a : b;
         return Special(p with { Kind = DecimalKind.QuietNaN }, c);
     }
-    private static IeeeDecimalResult<T> Propagate(IeeeDecimalContext c, DecimalParts a, DecimalParts b, DecimalParts z)
-    {
-        if (a.Kind == DecimalKind.SignalingNaN) return Special(a with { Kind = DecimalKind.QuietNaN }, c, IeeeDecimalFlags.Invalid);
-        if (b.Kind == DecimalKind.SignalingNaN) return Special(b with { Kind = DecimalKind.QuietNaN }, c, IeeeDecimalFlags.Invalid);
-        if (z.Kind == DecimalKind.SignalingNaN) return Special(z with { Kind = DecimalKind.QuietNaN }, c, IeeeDecimalFlags.Invalid);
-        var p = NaN(a) ? a : NaN(b) ? b : z;
-        return Special(p with { Kind = DecimalKind.QuietNaN }, c);
-    }
     // Bounds BigInteger alignment work for extreme exponent gaps by collapsing a
     // far-below-ULP addend into a single sticky digit below any borrow/subnormal midpoint.
-    private static IeeeDecimalResult<T> AlignAndAdd(bool aNeg, BigInteger aCoeff, int aExp, bool bNeg, BigInteger bCoeff, int bExp, IeeeDecimalContext c)
+    internal static IeeeDecimalResult<T> AlignAndAdd(bool aNeg, BigInteger aCoeff, int aExp, bool bNeg, BigInteger bCoeff, int bExp, IeeeDecimalContext c)
     {
         int minExp = Math.Min(aExp, bExp);
         if (aCoeff.IsZero && bCoeff.IsZero)
@@ -355,14 +323,7 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
             return Round(0, 1, minExp, zeroNeg, minExp, c);
         }
         if (aCoeff.IsZero || bCoeff.IsZero)
-        {
-            bool nzNeg = aCoeff.IsZero ? bNeg : aNeg;
-            BigInteger nzCoeff = aCoeff.IsZero ? bCoeff : aCoeff;
-            int nzExp = aCoeff.IsZero ? bExp : aExp;
-            int shift = Math.Min(nzExp - minExp, Math.Max(0, IeeeDecimalCodec<T>.Precision - Digits(nzCoeff)));
-            if (shift > 0) { nzCoeff *= Pow(shift); nzExp -= shift; }
-            return Round(nzCoeff, 1, nzExp, nzNeg, minExp, c);
-        }
+            return aCoeff.IsZero ? Round(bCoeff, 1, bExp, bNeg, minExp, c) : Round(aCoeff, 1, aExp, aNeg, minExp, c);
         int aHigh = aExp + Digits(aCoeff) - 1;
         int bHigh = bExp + Digits(bCoeff) - 1;
         if (bHigh > aHigh)
@@ -372,11 +333,10 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
             (aExp, bExp) = (bExp, aExp);
             (aHigh, bHigh) = (bHigh, aHigh);
         }
-        int cutoff = Math.Min(aExp, Math.Max(IeeeDecimalCodec<T>.MinExponent, aHigh - IeeeDecimalCodec<T>.Precision + 1) - 3);
-        if (bHigh < cutoff)
+        if (TryCollapseSticky(aExp, aHigh, bHigh, out int collapsedExp))
         {
             bCoeff = BigInteger.One;
-            bExp = cutoff - 1;
+            bExp = collapsedExp;
         }
         int e = Math.Min(aExp, bExp);
         var n = (aNeg ? -aCoeff : aCoeff) * Pow(aExp - e) + (bNeg ? -bCoeff : bCoeff) * Pow(bExp - e);
@@ -391,24 +351,8 @@ public static partial class IeeeDecimal<T> where T : struct, IFloatingPointIeee7
         int q = Math.Max(min, exponent + adjusted - p + 1);
         BigInteger nn = n, dd = d; int scale = exponent - q; if (scale >= 0) nn *= Pow(scale); else dd *= Pow(-scale);
         var coeff = BigInteger.DivRem(nn, dd, out var rem); bool inexact = !rem.IsZero;
-        if (Increment(coeff, rem, dd, negative, context.Rounding)) coeff++;
-        if (coeff >= Pow(p)) { coeff /= 10; q++; }
-        if (!inexact) while (q < Math.Min(preferredExponent, max) && coeff % 10 == 0) { coeff /= 10; q++; }
-        // Above the maximum quantum the coefficient still has p digits: initial
-        // normal rounding fills precision, carry normalization preserves it, and
-        // exact trailing-zero coarsening is capped at max. No exponent clamping
-        // can rescue such a value without losing significant digits.
-        if (q > max)
-        {
-            bool infinity = context.Rounding is IeeeDecimalRounding.ToNearestEven or IeeeDecimalRounding.ToNearestAway
-                || context.Rounding == IeeeDecimalRounding.TowardPositive && !negative
-                || context.Rounding == IeeeDecimalRounding.TowardNegative && negative;
-            return Special(infinity ? new(negative, 0, 0, DecimalKind.Infinity) : new(negative, Pow(p) - 1, max), context, IeeeDecimalFlags.Overflow | IeeeDecimalFlags.Inexact);
-        }
-        var flags = inexact ? IeeeDecimalFlags.Inexact : 0; // IEEE 754-2019 section 7.5 requires decimal tininess before rounding;
-        // default underflow status additionally requires an inexact rounded result.
-        if (inexact && exponent + adjusted < min + p - 1) flags |= IeeeDecimalFlags.Underflow;
-        return Special(new(negative, coeff, q), context, flags);
+        bool roundUp = Increment(coeff, rem, dd, negative, context.Rounding);
+        return FinishRounded((UInt128)coeff, q, exponent, adjusted, negative, inexact, roundUp, preferredExponent, context);
     }
     private static bool Increment(BigInteger c, BigInteger remainder, BigInteger divisor, bool negative, IeeeDecimalRounding rounding) => !remainder.IsZero && rounding switch { IeeeDecimalRounding.ToNearestEven => 2 * remainder > divisor || 2 * remainder == divisor && !c.IsEven, IeeeDecimalRounding.ToNearestAway => 2 * remainder >= divisor, IeeeDecimalRounding.TowardPositive => !negative, IeeeDecimalRounding.TowardNegative => negative, _ => false };
     /// <summary>Adds with one final rounding and preferred exponent.</summary>
