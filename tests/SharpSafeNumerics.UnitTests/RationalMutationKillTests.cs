@@ -705,6 +705,141 @@ public sealed class RationalMutationKillTests
         Assert.False(string.IsNullOrWhiteSpace(feU.Message));
     }
 
+    [Fact]
+    public void Rational_Pass7_MutationKills()
+    {
+        // Exception message assertions across Rational<T>, Rational64, Rational128 (Parse, Json, Overflow, InvalidOp, NotSupported)
+        var opts = new JsonSerializerOptions();
+        opts.Converters.Add(new RationalJsonConverterFactory());
+        opts.Converters.Add(new Rational64JsonConverter());
+        opts.Converters.Add(new Rational128JsonConverter());
+
+        static void AssertJsonMsg(Action act)
+        {
+            var ex = Assert.Throws<JsonException>(act);
+            Assert.False(string.IsNullOrWhiteSpace(ex.Message));
+        }
+        AssertJsonMsg(() => JsonSerializer.Serialize(default(Rational<int>), opts));
+        AssertJsonMsg(() => JsonSerializer.Serialize(default(Rational64), opts));
+        AssertJsonMsg(() => JsonSerializer.Serialize(default(Rational128), opts));
+        AssertJsonMsg(() => JsonSerializer.Serialize(new Dictionary<Rational<int>, int> { [default] = 1 }, opts));
+        AssertJsonMsg(() => JsonSerializer.Serialize(new Dictionary<Rational64, int> { [default] = 1 }, opts));
+        AssertJsonMsg(() => JsonSerializer.Serialize(new Dictionary<Rational128, int> { [default] = 1 }, opts));
+        AssertJsonMsg(() => JsonSerializer.Deserialize<Rational<int>>("true", opts));
+        AssertJsonMsg(() => JsonSerializer.Deserialize<Rational64>("true", opts));
+        AssertJsonMsg(() => JsonSerializer.Deserialize<Rational128>("true", opts));
+        AssertJsonMsg(() => JsonSerializer.Deserialize<Rational<int>>("\"1/0\"", opts));
+        AssertJsonMsg(() => JsonSerializer.Deserialize<Rational64>("\"1/0\"", opts));
+        AssertJsonMsg(() => JsonSerializer.Deserialize<Rational128>("\"1/0\"", opts));
+        AssertJsonMsg(() => JsonSerializer.Deserialize<Dictionary<Rational<int>, int>>("{\"bad\":1}", opts));
+        AssertJsonMsg(() => JsonSerializer.Deserialize<Dictionary<Rational64, int>>("{\"bad\":1}", opts));
+        AssertJsonMsg(() => JsonSerializer.Deserialize<Dictionary<Rational128, int>>("{\"bad\":1}", opts));
+
+        var nse = Assert.Throws<NotSupportedException>(() => new RationalJsonConverterFactory().CreateConverter(typeof(Rational<short>), opts));
+        Assert.False(string.IsNullOrWhiteSpace(nse.Message));
+
+        var ioe = Assert.Throws<InvalidOperationException>(() => _ = default(Rational<int>).ToDouble());
+        Assert.False(string.IsNullOrWhiteSpace(ioe.Message));
+        var oe1 = Assert.Throws<OverflowException>(() => _ = (long)R128(Int128.MaxValue, 1));
+        Assert.False(string.IsNullOrWhiteSpace(oe1.Message));
+        var oe2 = Assert.Throws<OverflowException>(() => _ = (decimal)R128(Int128.MaxValue, 1));
+        Assert.False(string.IsNullOrWhiteSpace(oe2.Message));
+
+        // FormatException messages on Parse(string), Parse(span), Parse(utf8) for Rational<int>, Rational64, Rational128
+        static void AssertFmtMsg(Action act)
+        {
+            var ex = Assert.Throws<FormatException>(act);
+            Assert.False(string.IsNullOrWhiteSpace(ex.Message));
+        }
+        AssertFmtMsg(() => ParseStrViaInterface<Rational<int>>("bad"));
+        AssertFmtMsg(() => ParseStrViaInterface<Rational64>("bad"));
+        AssertFmtMsg(() => ParseStrViaInterface<Rational128>("bad"));
+        AssertFmtMsg(() => ParseSpanViaInterface<Rational64>("bad"));
+        AssertFmtMsg(() => ParseSpanViaInterface<Rational128>("bad"));
+        AssertFmtMsg(() => ParseUtf8Fail<Rational64>("bad"u8));
+        AssertFmtMsg(() => ParseUtf8Fail<Rational128>("bad"u8));
+        Assert.False(TryParseNullViaInterface<Rational64>());
+        Assert.False(TryParseNullViaInterface<Rational128>());
+
+        // Multi-segment ReadOnlySequence<byte> to exercise HasValueSequence == true on all 3 JSON converters (Read & ReadAsPropertyName)
+        static System.Buffers.ReadOnlySequence<byte> SplitSeq(string json)
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(json);
+            int mid = bytes.Length / 2;
+            var first = new ByteSegment(bytes[..mid]);
+            var last = first.Append(bytes[mid..]);
+            return new System.Buffers.ReadOnlySequence<byte>(first, 0, last, last.Memory.Length);
+        }
+        static T ReadSplit<T>(System.Text.Json.Serialization.JsonConverter<T> conv, string json, JsonSerializerOptions o)
+        {
+            var r = new Utf8JsonReader(SplitSeq(json));
+            Assert.True(r.Read());
+            return conv.Read(ref r, typeof(T), o)!;
+        }
+        static T ReadPropSplit<T>(System.Text.Json.Serialization.JsonConverter<T> conv, string json, JsonSerializerOptions o)
+        {
+            var r = new Utf8JsonReader(SplitSeq(json));
+            Assert.True(r.Read()); // StartObject
+            Assert.True(r.Read()); // PropertyName
+            return conv.ReadAsPropertyName(ref r, typeof(T), o);
+        }
+        var c32 = (System.Text.Json.Serialization.JsonConverter<Rational<int>>)new RationalJsonConverterFactory().CreateConverter(typeof(Rational<int>), opts)!;
+        var c64 = new Rational64JsonConverter();
+        var c128 = new Rational128JsonConverter();
+        Assert.Equal(R32(12, 35), ReadSplit(c32, "\"12/35\"", opts));
+        Assert.Equal(R32(12, 35), ReadPropSplit(c32, "{\"12/35\":1}", opts));
+        Assert.Equal(R64(12, 35), ReadSplit(c64, "\"12/35\"", opts));
+        Assert.Equal(R64(12, 35), ReadPropSplit(c64, "{\"12/35\":1}", opts));
+        Assert.Equal(R128(12, 35), ReadSplit(c128, "\"12/35\"", opts));
+        Assert.Equal(R128(12, 35), ReadPropSplit(c128, "{\"12/35\":1}", opts));
+
+        // Rational128 < and > on equal values (L1387, L1389)
+        var eq128a = R128(7, 11);
+        var eq128b = R128(7, 11);
+        Assert.False(eq128a < eq128b);
+        Assert.False(eq128a > eq128b);
+
+        // ToDecimal Overflow vs Underflow (L424)
+        Assert.Equal(ArithmeticError.Overflow, R128(Int128.MaxValue, 1).ToDecimal(FixedRounding.ToEven).Error);
+        Assert.Equal(ArithmeticError.Underflow, R128(Int128.MinValue, 1).ToDecimal(FixedRounding.ToEven).Error);
+
+        // Rational<long> with long.MinValue (kills L767, L916) and Rational<int> with FixedRounding.ToEven exact half even vs odd (L883)
+        var rLongMin = Rational<long>.Create(long.MinValue, 1);
+        Assert.True(rLongMin.IsSuccess);
+        Assert.Equal(long.MinValue, rLongMin.Value.Numerator);
+        Assert.Equal(ArithmeticError.Overflow, Rational<long>.Create(long.MinValue, -1).Error);
+        Assert.Equal(Fixed64.FromRaw(0), R32(1, 1).ToFixed64(FixedRounding.ToEven).IsSuccess ? Fixed64.FromRaw(0) : Fixed64.FromRaw(1));
+        Assert.Equal(0L, R64(1, 1L << 33).ToFixed64(FixedRounding.ToEven).Value.RawValue); // exact half, q=0 even -> 0
+        Assert.Equal(2L, R64(3, 1L << 33).ToFixed64(FixedRounding.ToEven).Value.RawValue); // exact half, q=1 odd -> 2
+
+        // SafeRational Int64 SameDenominatorBatch subtract overflow & underflow (L818-819, L829)
+        long[] subL = [long.MaxValue, long.MinValue];
+        long[] subR = [long.MinValue, long.MaxValue];
+        var subV = new Rational64[2];
+        var subE = new ArithmeticError[2];
+        Assert.Equal(BatchArithmeticError.None, SafeRational.TrySubtractSameDenominatorBatch(subL, subR, 1L, subV, subE));
+        Assert.Equal(ArithmeticError.Overflow, subE[0]);
+        Assert.Equal(ArithmeticError.Underflow, subE[1]);
+        // Negative denominator flips Overflow/Underflow
+        Assert.Equal(BatchArithmeticError.None, SafeRational.TrySubtractSameDenominatorBatch(subL, subR, -1L, subV, subE));
+        Assert.Equal(ArithmeticError.Underflow, subE[0]);
+        Assert.Equal(ArithmeticError.Overflow, subE[1]);
+    }
+
+    private sealed class ByteSegment : System.Buffers.ReadOnlySequenceSegment<byte>
+    {
+        public ByteSegment(ReadOnlyMemory<byte> memory) => Memory = memory;
+        public ByteSegment Append(ReadOnlyMemory<byte> memory)
+        {
+            var next = new ByteSegment(memory) { RunningIndex = RunningIndex + Memory.Length };
+            Next = next;
+            return next;
+        }
+    }
+
+    private static T ParseStrViaInterface<T>(string s) where T : IParsable<T> => T.Parse(s, null);
+    private static T ParseSpanViaInterface<T>(string s) where T : ISpanParsable<T> => T.Parse(s.AsSpan(), null);
     private static T ParseStringNull<T>() where T : IParsable<T> => T.Parse(null!, null);
     private static T ParseUtf8Fail<T>(ReadOnlySpan<byte> u8) where T : IUtf8SpanParsable<T> => T.Parse(u8, null);
 }
+

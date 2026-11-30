@@ -315,4 +315,64 @@ public sealed class Fixed64AndBoundedMutationKillTests
         Assert.Equal(1000.0000000002328306436538696m, SafeFixed.ToDecimal(Fixed64.FromRaw((1000L << 32) + 1), FixedRounding.ToZero).Value);
         Assert.Equal(2147483647m, SafeFixed.ToDecimal(Fixed64.FromRaw((long)int.MaxValue << 32), FixedRounding.Exact).Value);
     }
+
+    [Fact]
+    public void Fixed64_Pass7_MutationKills()
+    {
+        // TryFormat exact buffer length = 1 + fracDigits (L106)
+        var half = Fixed64.FromRaw(1L << 31); // "0.5" -> 3 chars (int=1, dot=1, frac=1)
+        Span<char> c3 = stackalloc char[3];
+        Assert.True(half.TryFormat(c3, out int cw3) && cw3 == 3 && c3.SequenceEqual("0.5"));
+        Assert.False(half.TryFormat(stackalloc char[2], out _));
+
+        // Parse(string?) throwing FormatException with non-empty message (L192), TryParse((string?)null) (L197)
+        var feStr = Assert.Throws<FormatException>(() => ParseStringViaInterface<Fixed64>("not_a_fixed"));
+        Assert.False(string.IsNullOrWhiteSpace(feStr.Message));
+        Assert.False(TryParseStringNullViaInterface<Fixed64>());
+
+        // ToInt64 FixedRounding.ToEven: 0.5 -> 0 (even), 1.5 -> 2 (odd->even), 0.75 -> 1 (L361)
+        Assert.Equal(0L, SafeFixed.ToInt64(Fixed64.FromRaw(1L << 31), FixedRounding.ToEven).Value);
+        Assert.Equal(2L, SafeFixed.ToInt64(Fixed64.FromRaw((1L << 32) + (1L << 31)), FixedRounding.ToEven).Value);
+        Assert.Equal(1L, SafeFixed.ToInt64(Fixed64.FromRaw((1L << 31) + (1L << 30)), FixedRounding.ToEven).Value);
+        Assert.Equal(-2L, SafeFixed.ToInt64(Fixed64.FromRaw(-((1L << 32) + (1L << 31))), FixedRounding.ToEven).Value);
+
+        // Parse: exact half with >19 fractional digits and sticky digit beyond prefixLen (L428, L430), intPart == 2^31 + 1 (L414)
+        Assert.Equal(ArithmeticError.Overflow, SafeFixed.Parse("2147483649", FixedRounding.ToZero).Error);
+        const string stickyFar = "0.00000000011641532182693481445312500000000001";
+        Assert.Equal(1L, SafeFixed.Parse(stickyFar, FixedRounding.ToEven).Value.RawValue);
+
+        // FromDecimal: exact half ULP in decimal? 2^-33 = 0.000000000116415321826934814453125 (33 frac digits > 28),
+        // but 1/5^10 or 5*2^-33? No, decimal max scale is 28, so fracR == diff happens when (coeff * 2^32) % 10^scale == 10^scale / 2!
+        // That happens whenever 10^scale / 2 is divisible by 2^32? No, 10^scale = 2^scale * 5^scale; for scale=28, 2^32 * coeff / (2^28 * 5^28) = 16*coeff / 5^28 (odd denom, never exact half).
+        // Still test rawMag == long.MaxValue boundary (L595): 2147483647.999999999767169356346130371 -> raw = long.MaxValue
+        var nearMax = SafeFixed.FromDecimal(2147483647.9999999997671693563m, FixedRounding.AwayFromZero);
+        Assert.True(nearMax.IsSuccess);
+        Assert.Equal(long.MaxValue, nearMax.Value.RawValue);
+        Assert.Equal(ArithmeticError.Overflow, SafeFixed.FromDecimal(2147483647.9999999999m, FixedRounding.AwayFromZero).Error);
+        // 96-bit decimal (bits[2] != 0) with scale 28 -> e.g. 7.9228162514264337593543950335m
+        var bigBits2 = SafeFixed.FromDecimal(7.9228162514264337593543950335m, FixedRounding.ToEven);
+        Assert.True(bigBits2.IsSuccess);
+        Assert.Equal(7L, SafeFixed.ToInt64(bigBits2.Value, FixedRounding.ToZero).Value);
+
+        // ToDecimal: exactFracDigits == 28 with intPart > 0, and inexact scale-- overflow (coeff > max96 when rounded up!)
+        // When intPart = 792281625 (9 digits -> scale = 20), wait max96 is 7.9228e28, so intPart = 792281625 (9 digits) has scale = 20 -> intPart * 10^20 = 7.92281625e28!
+        // If fracPart = 0xFFFFFFFF (almost 1), coeff rounds up past 7.9228162514264337593543950335 -> exceeds max96 -> triggers scale-- (L661)!
+        var triggerScaleDec = Fixed64.FromRaw((792_281_625L << 32) | 0xFFFF_FFFFL);
+        var tdScaleDec = SafeFixed.ToDecimal(triggerScaleDec, FixedRounding.AwayFromZero);
+        Assert.True(tdScaleDec.IsSuccess);
+        Assert.True(tdScaleDec.Value > 792_281_625m);
+        var tdScaleDecEven = SafeFixed.ToDecimal(triggerScaleDec, FixedRounding.ToEven);
+        Assert.True(tdScaleDecEven.IsSuccess);
+
+        // CountUInt32Digits exact powers of 10 (10u, 100u, 1000u) (L671)
+        Assert.Equal(10.000000000232830643653869629m, SafeFixed.ToDecimal(Fixed64.FromRaw((10L << 32) | 1), FixedRounding.ToEven).Value);
+        Assert.Equal(100.00000000023283064365386963m, SafeFixed.ToDecimal(Fixed64.FromRaw((100L << 32) | 1), FixedRounding.ToEven).Value);
+
+        // Sqrt ToEven exact boundary (L528)
+        Assert.Equal(F(3), SafeFixed.Sqrt(F(9), FixedRounding.ToEven).Value);
+        Assert.True(SafeFixed.Sqrt(Fixed64.FromRaw(3), FixedRounding.ToEven).IsSuccess);
+    }
+
+    private static bool TryParseStringNullViaInterface<T>() where T : IParsable<T> => T.TryParse(null, null, out _);
 }
+

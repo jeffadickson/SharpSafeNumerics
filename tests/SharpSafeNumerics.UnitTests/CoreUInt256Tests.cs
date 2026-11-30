@@ -268,6 +268,10 @@ public sealed class CoreUInt256Tests
             // Exact multiple with remainder 0
             (CoreUInt256.MultiplyWide(new UInt128(0x1234_5678UL, 0x9ABC_DEF1UL), new UInt128(0x0001_0002UL, 0x0003_0004UL)),
              new CoreUInt256(new UInt128(0x1234_5678UL, 0x9ABC_DEF1UL))),
+            // Divisor with U1 == 0, U2 != 0, U3 == 0 (kills divisor.U2 != 0UL)
+            (new(5UL, 6UL, 7UL, 8UL), new(3UL, 0UL, 2UL, 0UL)),
+            // Divisor with U1 == 0, U2 == 0, U3 != 0 (kills divisor.U3 != 0UL)
+            (new(5UL, 6UL, 7UL, 8UL), new(3UL, 0UL, 0UL, 2UL)),
         ];
 
         foreach (var (dividend, divisor) in div256Cases)
